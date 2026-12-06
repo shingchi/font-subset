@@ -1,7 +1,15 @@
+
 name: Update and Publish Fonts
 
 on:
   workflow_dispatch:
+    inputs:
+      force_publish:
+        description: "Force publish the complete package to validate Trusted Publishing"
+        required: false
+        default: false
+        type: boolean
+
   schedule:
     - cron: "0 0 * * 1"
 
@@ -20,6 +28,7 @@ jobs:
 
     outputs:
       has_updates: ${{ steps.check.outputs.has_updates }}
+      should_publish: ${{ steps.publish_decision.outputs.should_publish }}
 
     steps:
       # ── 初始化环境 ────────────────────────────────────
@@ -44,7 +53,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      # 与旧版保持一致，不配置 registry-url
+      # ── 设置 Node.js ──────────────────────────────────
+
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
@@ -114,6 +124,22 @@ jobs:
           echo "Update information:"
           cat data/updates.json
 
+      # ── 判断是否需要发布 ─────────────────────────────
+
+      - name: Determine whether to publish
+        id: publish_decision
+        env:
+          HAS_UPDATES: ${{ steps.check.outputs.has_updates }}
+          FORCE_PUBLISH: ${{ inputs.force_publish }}
+        run: |
+          if [ "$HAS_UPDATES" = "true" ] || [ "$FORCE_PUBLISH" = "true" ]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            echo "A package publication is required."
+          else
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            echo "No updates and force publishing is disabled."
+          fi
+
       # ── 构建更新或缺失的字体 ─────────────────────────
 
       - name: Build updated and missing fonts
@@ -133,7 +159,7 @@ jobs:
       # ── 恢复 npm 版本记录 ─────────────────────────────
 
       - name: Restore npm package version state
-        if: steps.check.outputs.has_updates == 'true'
+        if: steps.publish_decision.outputs.should_publish == 'true'
         run: |
           jq \
             --slurpfile saved "$RUNNER_TEMP/package-version.json" \
@@ -149,7 +175,7 @@ jobs:
 
       - name: Determine next npm version
         id: npm_version
-        if: steps.check.outputs.has_updates == 'true'
+        if: steps.publish_decision.outputs.should_publish == 'true'
         run: |
           PACKAGE_NAME=$(node -p "require('./package.json').name")
 
@@ -217,7 +243,7 @@ jobs:
       # ── 更新 npm 版本信息 ─────────────────────────────
 
       - name: Update package version and versions.json
-        if: steps.check.outputs.has_updates == 'true'
+        if: steps.publish_decision.outputs.should_publish == 'true'
         env:
           NEW_VERSION: ${{ steps.npm_version.outputs.version }}
         run: |
@@ -247,7 +273,7 @@ jobs:
       # ── 同步最终发布目录 ─────────────────────────────
 
       - name: Prepare complete npm package
-        if: steps.check.outputs.has_updates == 'true'
+        if: steps.publish_decision.outputs.should_publish == 'true'
         run: |
           cp package.json fonts/package.json
           cp data/versions.json fonts/versions.json
@@ -257,7 +283,7 @@ jobs:
       # ── 验证四款字体完整性 ────────────────────────────
 
       - name: Validate complete font package
-        if: steps.check.outputs.has_updates == 'true'
+        if: steps.publish_decision.outputs.should_publish == 'true'
         run: |
           python scripts/validate_package.py \
             --config config/fonts.json \
@@ -323,10 +349,10 @@ jobs:
           console.log('Font package validation passed.');
           NODE
 
-      # ── 发布完整字体包：恢复旧版 OIDC 方式 ────────────
+      # ── 发布完整字体包：OIDC Trusted Publishing ───────
 
       - name: Publish complete package to npm
-        if: steps.check.outputs.has_updates == 'true'
+        if: steps.publish_decision.outputs.should_publish == 'true'
         working-directory: fonts
         run: |
           echo "Node.js version:"
@@ -344,7 +370,7 @@ jobs:
       # ── 发布成功后提交 Git ───────────────────────────
 
       - name: Commit source version state
-        if: steps.check.outputs.has_updates == 'true'
+        if: steps.publish_decision.outputs.should_publish == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email \
@@ -363,10 +389,10 @@ jobs:
             echo "No source changes to commit."
           fi
 
-      # ── 没有更新 ─────────────────────────────────────
+      # ── 没有更新且未强制发布 ─────────────────────────
 
       - name: No updates
-        if: steps.check.outputs.has_updates != 'true'
+        if: steps.publish_decision.outputs.should_publish != 'true'
         run: |
           echo "All fonts are up to date."
           echo "The npm package is complete. Nothing to publish."
