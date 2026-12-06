@@ -44,11 +44,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
+      # 与旧版保持一致，不配置 registry-url
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org/"
           package-manager-cache: false
 
       # ── 保存原有 npm 版本记录 ─────────────────────────
@@ -62,22 +62,6 @@ jobs:
 
           echo "Preserved package version state:"
           cat "$RUNNER_TEMP/package-version.json"
-
-      # ── 检查 npm 认证 ─────────────────────────────────
-
-      - name: Verify npm authentication
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.npmrc
-        run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::NPM_TOKEN secret is missing."
-            exit 1
-          fi
-
-          echo "Checking npm registry authentication..."
-
-          npm whoami --registry=https://registry.npmjs.org/
 
       # ── 恢复 npm 已发布的完整字体包 ───────────────────
 
@@ -339,34 +323,25 @@ jobs:
           console.log('Font package validation passed.');
           NODE
 
-      # ── 发布前检查 npm 认证 ──────────────────────────
-
-      - name: Verify npm publish authentication
-        if: steps.check.outputs.has_updates == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.npmrc
-        run: |
-          npm whoami --registry=https://registry.npmjs.org/
-
-      # ── 发布完整字体包 ────────────────────────────────
+      # ── 发布完整字体包：恢复旧版 OIDC 方式 ────────────
 
       - name: Publish complete package to npm
         if: steps.check.outputs.has_updates == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.npmrc
+        working-directory: fonts
         run: |
+          echo "Node.js version:"
+          node --version
+
+          echo "npm version:"
+          npm --version
+
           echo "Publishing package:"
-          node -p "require('./fonts/package.json').name"
-          node -p "require('./fonts/package.json').version"
+          node -p "require('./package.json').name"
+          node -p "require('./package.json').version"
 
-          npm publish ./fonts \
-            --provenance \
-            --access public \
-            --registry=https://registry.npmjs.org/
+          npm publish --provenance --access public
 
-      # ── 发布成功后提交 Git ────────────────────────────
+      # ── 发布成功后提交 Git ───────────────────────────
 
       - name: Commit source version state
         if: steps.check.outputs.has_updates == 'true'
