@@ -9,6 +9,12 @@ on:
         default: false
         type: boolean
 
+      rebuild_all:
+        description: "Rebuild all fonts using their currently recorded upstream versions"
+        required: false
+        default: false
+        type: boolean
+
   schedule:
     - cron: "0 0 * * 1"
 
@@ -113,12 +119,21 @@ jobs:
         id: check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REBUILD_ALL: ${{ inputs.rebuild_all }}
         run: |
-          python scripts/check_updates.py \
-            --config config/fonts.json \
-            --versions data/versions.json \
-            --output data/updates.json \
+          CHECK_ARGS=(
+            --config config/fonts.json
+            --versions data/versions.json
+            --output data/updates.json
             --output-dir fonts
+          )
+
+          if [ "$REBUILD_ALL" = "true" ]; then
+            echo "Full font filename migration rebuild enabled."
+            CHECK_ARGS+=(--rebuild-all)
+          fi
+
+          python scripts/check_updates.py "${CHECK_ARGS[@]}"
 
           echo "Update information:"
           cat data/updates.json
@@ -130,8 +145,12 @@ jobs:
         env:
           HAS_UPDATES: ${{ steps.check.outputs.has_updates }}
           FORCE_PUBLISH: ${{ inputs.force_publish }}
+          REBUILD_ALL: ${{ inputs.rebuild_all }}
         run: |
-          if [ "$HAS_UPDATES" = "true" ] || [ "$FORCE_PUBLISH" = "true" ]; then
+          if [ "$HAS_UPDATES" = "true" ] \
+            || [ "$FORCE_PUBLISH" = "true" ] \
+            || [ "$REBUILD_ALL" = "true" ]; then
+
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
             echo "A package publication is required."
           else

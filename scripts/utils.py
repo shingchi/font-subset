@@ -1,4 +1,3 @@
-"""共享工具：配置、HTTP、Unicode、CSS 与文件系统操作。"""
 from __future__ import annotations
 
 import hashlib
@@ -11,7 +10,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -155,21 +154,29 @@ def get_release(
     base_url = f"https://api.github.com/repos/{repo}/releases"
 
     if not prerelease:
-        response = session.get(
-            f"{base_url}/latest",
-            timeout=(10, 60),
-        )
-        response.raise_for_status()
+        try:
+            response = session.get(
+                f"{base_url}/latest",
+                timeout=(10, 60),
+            )
+            response.raise_for_status()
 
-        release = response.json()
+            release = response.json()
 
-        if not isinstance(release, dict):
-            raise RuntimeError(f"Invalid release response from {repo}")
+            if not isinstance(release, dict):
+                raise RuntimeError(
+                    f"Invalid release response from {repo}"
+                )
 
-        if release.get("draft"):
-            raise RuntimeError(f"{repo} returned a draft release")
+            if release.get("draft"):
+                raise RuntimeError(
+                    f"{repo} returned a draft release"
+                )
 
-        return release
+            return release
+
+        finally:
+            session.close()
 
     releases: list[dict] = []
     page = 1
@@ -203,20 +210,67 @@ def get_release(
 
             page += 1
 
+        candidates = [
+            item for item in releases
+            if item.get("prerelease") and not item.get("draft")
+        ]
+
+        if not candidates:
+            raise RuntimeError(
+                f"{repo} has no published prerelease"
+            )
+
+        return candidates[0]
+
     finally:
         session.close()
 
-    candidates = [
-        item for item in releases
-        if item.get("prerelease") and not item.get("draft")
-    ]
 
-    if not candidates:
-        raise RuntimeError(
-            f"{repo} has no published prerelease"
+def get_release_by_tag(
+    repo: str,
+    tag: str,
+    token: str | None = None,
+) -> dict:
+    """获取指定 Tag 对应的 GitHub Release。"""
+    if not isinstance(tag, str) or not tag.strip():
+        raise ValueError(
+            f"Invalid release tag for {repo}: {tag!r}"
         )
 
-    return candidates[0]
+    session = make_session(token)
+
+    try:
+        url = (
+            f"https://api.github.com/repos/{repo}/releases/tags/"
+            f"{quote(tag, safe='')}"
+        )
+
+        response = session.get(url, timeout=(10, 60))
+        response.raise_for_status()
+
+        release = response.json()
+
+        if not isinstance(release, dict):
+            raise RuntimeError(
+                f"Invalid release response from {repo} for tag {tag}"
+            )
+
+        if release.get("draft"):
+            raise RuntimeError(
+                f"{repo} tag {tag} points to a draft release"
+            )
+
+        if release.get("tag_name") != tag:
+            raise RuntimeError(
+                f"Release tag mismatch for {repo}: "
+                f"expected {tag!r}, "
+                f"got {release.get('tag_name')!r}"
+            )
+
+        return release
+
+    finally:
+        session.close()
 
 
 def find_asset_by_pattern(
