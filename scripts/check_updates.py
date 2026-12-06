@@ -1,130 +1,121 @@
 #!/usr/bin/env python3
-"""
-检查字体仓库更新脚本
+"""检查配置字体仓库的最新正式版/预发布版本。"""
+from __future__ import annotations
 
-该脚本会检查配置文件中所有字体仓库的最新 release，
-并与当前已处理的版本进行比较，生成需要更新的字体列表。
-"""
+import argparse
 import os
 import sys
-import json
-import argparse
 from pathlib import Path
 
-# 添加脚本目录到路径
-sys.path.insert(0, os.path.dirname(__file__))
-
-from utils import get_latest_release
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from utils import get_release, load_json, write_json_atomic
 
 
-def load_config(config_path: str) -> dict:
-    """加载字体配置文件"""
-    with open(config_path, 'r', encoding='utf-8') as f:
-        return json.load(f)
+def _font_output_complete(output_dir: str | Path | None, font: dict) -> bool:
+    """判断 npm 恢复目录中某款字体的全部配置变体是否齐全。"""
+    if output_dir is None:
+        return True
+    directory = Path(output_dir) / font["name"]
+    if not directory.is_dir():
+        return False
+    for variant in font.get("files", []):
+        name = font["name"]
+        variant_name = variant["variant"]
+        normal_css = directory / f"{name}-{variant_name}.css"
+        min_css = directory / f"{name}-{variant_name}.min.css"
+        subsets = list(directory.glob(f"{name}-{variant_name}-*.woff2"))
+        if not normal_css.is_file() or normal_css.stat().st_size == 0:
+            return False
+        if not min_css.is_file() or min_css.stat().st_size == 0:
+            return False
+        if not subsets or any(item.stat().st_size == 0 for item in subsets):
+            return False
+    return True
 
 
-def load_versions(versions_file: str) -> dict:
-    """加载已处理的版本信息"""
-    if not os.path.exists(versions_file):
-        return {}
+def check_updates(
+    config_path: str, versions_path: str, token: str | None = None,
+    output_dir: str | Path | None = None,
+) -> list[dict]:
+    config = load_json(config_path)
+    versions = load_json(versions_path, default={})
+    updates: list[dict] = []
+    errors: list[str] = []
 
-    with open(versions_file, 'r', encoding='utf-8') as f:
-        return json.load(f)
-
-
-def save_versions(versions: dict, versions_file: str):
-    """保存版本信息"""
-    os.makedirs(os.path.dirname(versions_file), exist_ok=True)
-    with open(versions_file, 'w', encoding='utf-8') as f:
-        json.dump(versions, f, indent=2, ensure_ascii=False)
-
-
-def check_updates(config_path: str, versions_file: str, github_token: str = None) -> list:
-    """
-    检查字体更新
-
-    Returns:
-        需要更新的字体列表
-    """
-    config = load_config(config_path)
-    current_versions = load_versions(versions_file)
-
-    updates = []
-
-    for font in config['fonts']:
-        font_name = font['name']
-        repo = font['repo']
-        # 是否预发布版本
-        prerelease = font.get('pre_release', False)
-
-        print(f"检查 {font_name} ({repo}) {'预发布版本' if prerelease else ''}...")
-
+    for font in config["fonts"]:
+        name, repo = font["name"], font["repo"]
         try:
-            release = get_latest_release(repo, github_token, prerelease)
-            latest_version = release['tag_name']
-
-            current_version = current_versions.get(font_name, '')
-
-            if current_version != latest_version:
-                print(f"发现新版本: {current_version or '无'} -> {latest_version}")
+            release = get_release(repo, token, bool(font.get("pre_release", False)))
+            version = release.get("tag_name")
+            if not version:
+                raise RuntimeError("Release has no tag_name")
+            output_complete = _font_output_complete(output_dir, font)
+            version_changed = versions.get(name) != version
+            print(
+                f"[{name}] latest={version}, current={versions.get(name, '(none)')}, "
+                f"package={'complete' if output_complete else 'incomplete'}"
+            )
+            # 上游版本有变化，或 npm 当前包缺少该字体/任一变体时，都必须重建。
+            # 因此即使本轮上游没有更新，也会补齐缺失字体后再发布完整 npm 包。
+            if version_changed or not output_complete:
+                assets = release.get("assets") or []
+                if not assets:
+                    raise RuntimeError(f"Release {version} contains no downloadable assets")
                 updates.append({
-                    'name': font_name,
-                    'repo': repo,
-                    'version': latest_version,
-                    'release_url': release['html_url'],
-                    'assets': release['assets']
+                    "name": name,
+                    "repo": repo,
+                    "version": version,
+                    "rebuild_reason": (
+                        "upstream_update" if version_changed else "missing_package_files"
+                    ),
+                    "release_url": release.get("html_url", ""),
+                    "assets": [
+                        {
+                            "name": asset.get("name"),
+                            "browser_download_url": asset.get("browser_download_url"),
+                            "size": asset.get("size"),
+                            "digest": asset.get("digest"),
+                        }
+                        for asset in assets
+                    ],
                 })
-            else:
-                print(f"当前版本已是最新: {latest_version}")
+        except Exception as error:
+            errors.append(f"{name} ({repo}): {error}")
+            print(f"[ERROR] {errors[-1]}", file=sys.stderr)
 
-        except Exception as e:
-            print(f"错误: {e}")
-            continue
-
+    if errors:
+        raise RuntimeError("Update check incomplete; refusing to report a clean result:\n" + "\n".join(errors))
     return updates
 
 
-def main():
-    parser = argparse.ArgumentParser(description='检查字体仓库更新')
-    parser.add_argument('--config', default='config/fonts.json',
-                        help='字体配置文件路径')
-    parser.add_argument('--versions', default='data/versions.json',
-                        help='版本信息文件路径')
-    parser.add_argument('--output', default='data/updates.json',
-                        help='输出更新信息文件路径')
-    parser.add_argument('--token', help='GitHub token')
-
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check font release updates")
+    parser.add_argument("--config", default="config/fonts.json")
+    parser.add_argument("--versions", default="data/versions.json")
+    parser.add_argument("--output", default="data/updates.json")
+    parser.add_argument(
+        "--output-dir", default=None,
+        help="Restored npm package directory; missing font outputs are rebuilt even if upstream is unchanged.",
+    )
     args = parser.parse_args()
 
-    # 获取环境变量中的 token
-    github_token = args.token or os.environ.get('GITHUB_TOKEN')
-
-    # 检查更新
-    updates = check_updates(args.config, args.versions, github_token)
-
-    # 保存更新信息
-    if updates:
-        os.makedirs(os.path.dirname(args.output), exist_ok=True)
-        with open(args.output, 'w', encoding='utf-8') as f:
-            json.dump(updates, f, indent=2, ensure_ascii=False)
-
-        print(f"\n发现 {len(updates)} 个字体需要更新")
-        print(f"更新信息已保存到: {args.output}")
-
-        # 为 GitHub Actions 设置输出
-        if 'GITHUB_OUTPUT' in os.environ:
-            with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-                f.write(f"has_updates=true\n")
-                f.write(f"update_count={len(updates)}\n")
-    else:
-        print("\n所有字体都是最新版本")
-
-        # 为 GitHub Actions 设置输出
-        if 'GITHUB_OUTPUT' in os.environ:
-            with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-                f.write(f"has_updates=false\n")
-                f.write(f"update_count=0\n")
+    updates = check_updates(
+        args.config, args.versions, os.environ.get("GITHUB_TOKEN"), args.output_dir
+    )
+    write_json_atomic(args.output, updates)
+    has_updates = "true" if updates else "false"
+    output_file = os.environ.get("GITHUB_OUTPUT")
+    if output_file:
+        with open(output_file, "a", encoding="utf-8") as stream:
+            stream.write(f"has_updates={has_updates}\n")
+            stream.write(f"update_count={len(updates)}\n")
+    print(f"\n{len(updates)} font(s) need processing.")
+    return 0
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as error:
+        print(f"FATAL: {error}", file=sys.stderr)
+        raise SystemExit(1)

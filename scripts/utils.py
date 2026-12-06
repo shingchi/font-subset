@@ -1,264 +1,253 @@
-"""
-工具函数模块
-"""
+"""共享工具：配置、HTTP、Unicode、CSS 与文件系统操作。"""
+from __future__ import annotations
+
+import hashlib
+import json
 import os
 import re
+import shutil
+import tempfile
+import time
+import zipfile
+from pathlib import Path, PurePosixPath
+from typing import Any
+
 import requests
-from typing import List, Tuple, Union
-from hashlib import sha256
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+ROOT = Path(__file__).resolve().parents[1]
+USER_AGENT = "font-subset/2.x (+https://github.com/shingchi/font-subset)"
 
 
-def parse_unicode_range(range_str: str) -> List[Tuple[int, int]]:
-    """
-    解析 unicode-range 字符串，返回 (start, end) 元组列表
-
-    例如:
-    - "U+0-FF" -> [(0, 255)]
-    - "U+4E00-9FFF" -> [(0x4E00, 0x9FFF)]
-    - "U+20000-2A6DF" -> [(0x20000, 0x2A6DF)]
-    """
-    ranges = []
-
-    # 移除 "U+" 前缀
-    range_str = range_str.replace('U+', '').strip()
-
-    # 支持逗号分隔的多个范围
-    parts = [p.strip() for p in range_str.split(',')]
-
-    for part in parts:
-        if '-' in part:
-            # 范围格式: "4E00-9FFF"
-            start_hex, end_hex = part.split('-')
-            start = int(start_hex, 16)
-            end = int(end_hex, 16)
-            ranges.append((start, end))
-        else:
-            # 单个字符: "4E00"
-            code = int(part, 16)
-            ranges.append((code, code))
-
-    return ranges
+def load_json(path: str | Path, default: Any = None) -> Any:
+    path = Path(path)
+    if not path.exists():
+        if default is not None:
+            return default
+        raise FileNotFoundError(path)
+    with path.open("r", encoding="utf-8") as stream:
+        return json.load(stream)
 
 
-def get_latest_release(repo: str, github_token: str = None, prerelease: bool = False) -> dict:
-    """
-    获取 GitHub 仓库的最新 release 或预发布 release 信息
+def write_json_atomic(path: str | Path, data: Any) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        os.replace(temporary, path)
+    except Exception:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
-    Args:
-        repo: 仓库名称，格式为 "owner/repo"
-        github_token: GitHub token（可选，用于提高 API 限制）
 
-    Returns:
-        release 信息字典，包含 tag_name, assets 等
-    """
+def make_session(token: str | None = None) -> requests.Session:
+    retry = Retry(
+        total=4, connect=4, read=4, status=4,
+        backoff_factor=1,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset(("GET", "HEAD")),
+        respect_retry_after_header=True,
+    )
+    session = requests.Session()
+    session.mount("https://", HTTPAdapter(max_retries=retry))
+    session.headers.update({
+        "User-Agent": USER_AGENT,
+        "Accept": "application/vnd.github+json",
+    })
+    if token:
+        session.headers["Authorization"] = f"Bearer {token}"
+    return session
+
+
+def parse_unicode_range(value: str) -> list[tuple[int, int]]:
+    """解析原配置中的 U+xxxx、U+xxxx-yyyy 和逗号分隔写法。"""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Unicode range must be a non-empty string")
+    result: list[tuple[int, int]] = []
+    for part in value.strip().split(","):
+        part = part.strip()
+        if part.upper().startswith("U+"):
+            part = part[2:]
+        match = re.fullmatch(r"([0-9a-fA-F]{1,6})(?:-([0-9a-fA-F]{1,6}))?", part)
+        if not match:
+            raise ValueError(f"Invalid Unicode range: {part!r}")
+        start = int(match.group(1), 16)
+        end = int(match.group(2), 16) if match.group(2) else start
+        if start > end or end > 0x10FFFF:
+            raise ValueError(f"Out-of-range Unicode interval: {part!r}")
+        result.append((start, end))
+    return result
+
+
+def hash_id(id_value: str | int, length: int = 32, salt: str = "font-subset") -> str:
+    """兼容旧版文件名：SHA256(f'{id_value}{salt}') 的前 32 位。"""
+    return hashlib.sha256(f"{id_value}{salt}".encode("utf-8")).hexdigest()[:length]
+
+
+def get_release(repo: str, token: str | None = None, prerelease: bool = False) -> dict:
+    session = make_session(token)
     if prerelease:
         url = f"https://api.github.com/repos/{repo}/releases"
-    else:
-        url = f"https://api.github.com/repos/{repo}/releases/latest"
-
-    headers = {
-        "Accept": "application/vnd.github.v3+json"
-    }
-
-    if github_token:
-        headers["Authorization"] = f"token {github_token}"
-
-    response = requests.get(url, headers=headers)
+        response = session.get(url, params={"per_page": 100}, timeout=(10, 60))
+        response.raise_for_status()
+        releases = response.json()
+        candidates = [item for item in releases if item.get("prerelease") and not item.get("draft")]
+        if not candidates:
+            raise RuntimeError(f"{repo} has no published prerelease")
+        return candidates[0]
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    response = session.get(url, timeout=(10, 60))
     response.raise_for_status()
-
-    if prerelease:
-        return response.json()[0]
-
     return response.json()
 
 
-def get_pre_release(repo: str, github_token: str = None) -> dict:
-    """
-    获取 GitHub 仓库的预发布 release 信息
-
-    Args:
-        repo: 仓库名称，格式为 "owner/repo"
-        github_token: GitHub token（可选，用于提高 API 限制）
-
-    Returns:
-        release 信息字典，包含 tag_name, assets 等
-    """
-    url = f"https://api.github.com/repos/{repo}/releases"
-
-    headers = {
-        "Accept": "application/vnd.github.v3+json"
-    }
-
-    if github_token:
-        headers["Authorization"] = f"token {github_token}"
-
-    response = requests.get(url, headers=headers)
-    response.raise_for_status()
-
-    return response.json()[0]
+def find_asset_by_pattern(assets: list[dict], pattern: str) -> dict | None:
+    regex = re.compile(pattern, re.IGNORECASE)
+    matches = [asset for asset in assets if regex.search(asset.get("name", ""))]
+    if not matches:
+        return None
+    if len(matches) > 1:
+        names = ", ".join(item.get("name", "?") for item in matches)
+        raise RuntimeError(f"Asset pattern {pattern!r} is ambiguous: {names}")
+    return matches[0]
 
 
-def download_file(url: str, output_path: str, chunk_size: int = 8192):
-    """
-    下载文件
+def download_file(url: str, destination: str | Path, token: str | None = None, expected_digest: str | None = None) -> Path:
+    """下载到临时文件，校验长度后再原子落盘。"""
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    session = make_session(token)
+    headers = {}
+    # GitHub release asset 的 browser_download_url 不需要额外认证头。
+    fd, temporary = tempfile.mkstemp(prefix=f".{destination.name}.", dir=destination.parent)
+    os.close(fd)
+    temp_path = Path(temporary)
+    try:
+        with session.get(url, stream=True, timeout=(15, 180), headers=headers) as response:
+            response.raise_for_status()
+            expected = int(response.headers.get("Content-Length", "0") or 0)
+            received = 0
+            with temp_path.open("wb") as output:
+                for chunk in response.iter_content(chunk_size=1024 * 256):
+                    if chunk:
+                        output.write(chunk)
+                        received += len(chunk)
+            if expected and received != expected:
+                raise IOError(f"Incomplete download: expected {expected} bytes, got {received}")
+        if received == 0:
+            raise IOError("Downloaded file is empty")
+        if expected_digest:
+            algorithm, separator, expected = expected_digest.partition(":")
+            if not separator or algorithm.lower() != "sha256":
+                raise ValueError(f"Unsupported asset digest: {expected_digest}")
+            digest = hashlib.sha256()
+            with temp_path.open("rb") as downloaded:
+                for chunk in iter(lambda: downloaded.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            if digest.hexdigest().lower() != expected.lower():
+                raise IOError(f"SHA-256 mismatch for {destination.name}")
+        os.replace(temp_path, destination)
+        return destination
+    except Exception:
+        temp_path.unlink(missing_ok=True)
+        raise
 
-    Args:
-        url: 文件 URL
-        output_path: 输出路径
-        chunk_size: 下载块大小
-    """
-    response = requests.get(url, stream=True)
-    response.raise_for_status()
 
-    total_size = int(response.headers.get('content-length', 0))
-
-    with open(output_path, 'wb') as f:
-        downloaded = 0
-        for chunk in response.iter_content(chunk_size=chunk_size):
-            if chunk:
-                f.write(chunk)
-                downloaded += len(chunk)
-                if total_size > 0:
-                    progress = (downloaded / total_size) * 100
-                    print(f"\r下载进度: {progress:.1f}%", end='')
-
-    print()  # 换行
-
-
-def extract_font_from_archive(archive_path: str, output_dir: str, pattern: str,
-                              extraction_cache: dict = None) -> str:
-    """
-    从压缩包中提取字体文件
-
-    Args:
-        archive_path: 压缩包路径
-        output_dir: 输出目录
-        pattern: 字体文件名模式（正则表达式）
-        extraction_cache: 提取缓存字典 {(archive_path, pattern): extracted_path}
-
-    Returns:
-        提取的字体文件路径，如果没找到返回 None
-    """
-    import zipfile
-    import re
-
-    # 检查缓存
-    cache_key = (archive_path, pattern)
+def extract_font_from_archive(
+    archive_path: str | Path, output_dir: str | Path, pattern: str,
+    extraction_cache: dict | None = None,
+) -> Path | None:
+    """安全提取 ZIP 内匹配的 TTF/OTF，拒绝路径穿越。"""
+    archive_path, output_dir = Path(archive_path), Path(output_dir)
+    cache_key = (str(archive_path.resolve()), pattern)
     if extraction_cache is not None and cache_key in extraction_cache:
-        cached_path = extraction_cache[cache_key]
-        if os.path.exists(cached_path):
-            print(f"  使用已提取的字体: {os.path.basename(cached_path)}")
-            return cached_path
+        cached = Path(extraction_cache[cache_key])
+        if cached.is_file():
+            return cached
 
     regex = re.compile(pattern, re.IGNORECASE)
-
-    with zipfile.ZipFile(archive_path, 'r') as zip_ref:
-        # 查找匹配的字体文件
-        for file_name in zip_ref.namelist():
-            if regex.search(file_name) and file_name.lower().endswith(('.ttf', '.otf')):
-                # 提取文件
-                zip_ref.extract(file_name, output_dir)
-                extracted_path = os.path.join(output_dir, file_name)
-                print(f"  从压缩包提取: {file_name}")
-
-                # 添加到缓存
-                if extraction_cache is not None:
-                    extraction_cache[cache_key] = extracted_path
-
-                return extracted_path
-
-    return None
-
-
-def find_asset_by_pattern(assets: list, pattern: str) -> dict:
-    """
-    根据文件名模式在 release assets 中查找文件
-
-    Args:
-        assets: release assets 列表
-        pattern: 文件名模式（支持正则表达式）
-
-    Returns:
-        匹配的 asset 字典，如果没找到返回 None
-    """
-    regex = re.compile(pattern)
-
-    for asset in assets:
-        if regex.search(asset['name']):
-            return asset
-
-    return None
+    with zipfile.ZipFile(archive_path) as archive:
+        matches = [
+            item for item in archive.infolist()
+            if not item.is_dir()
+            and item.filename.lower().endswith((".ttf", ".otf"))
+            and regex.search(item.filename)
+        ]
+        if not matches:
+            return None
+        if len(matches) > 1:
+            raise RuntimeError(
+                f"Font pattern {pattern!r} matched multiple archive entries: "
+                + ", ".join(item.filename for item in matches)
+            )
+        item = matches[0]
+        member = PurePosixPath(item.filename)
+        if member.is_absolute() or ".." in member.parts:
+            raise RuntimeError(f"Unsafe ZIP member path: {item.filename}")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        destination = output_dir.joinpath(*member.parts)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with archive.open(item) as source, destination.open("wb") as target:
+            shutil.copyfileobj(source, target)
+    if extraction_cache is not None:
+        extraction_cache[cache_key] = str(destination)
+    return destination
 
 
-def generate_css(font_name: str, variant: str, weight: int,
-                 subsets: List[dict], cdn_base_url: str) -> Tuple[str, str]:
-    """
-    生成字体 CSS
-
-    Args:
-        font_name: 字体名称
-        variant: 字体变体
-        weight: 字重
-        subsets: 子集列表，包含 id 和 unicode_range
-        cdn_base_url: CDN 基础 URL
-
-    Returns:
-        包含普通 CSS 和压缩 CSS 的元组 (css_content, css_min_content)
-    """
-    css_parts = []
-    css_min_parts = []
-
-    for subset in subsets:
-        subset_id = subset['id']
-        unicode_range = subset['unicode_range']
-        filename = subset['filename']
-
-        css = f"""/* {subset_id} */
-@font-face {{
-  font-family: '{font_name}';
-  font-style: normal;
-  font-weight: {weight};
-  font-display: swap;
-  src: url({filename}) format('woff2');
-  unicode-range: {unicode_range};
-}}"""
-        css_parts.append(css)
-
-        css_min = f"""@font-face{{font-family:'{font_name}';font-style:normal;font-weight:{weight};font-display:swap;src:url({filename}) format('woff2');unicode-range:{unicode_range.replace(' ', '')}}}"""
-        css_min_parts.append(css_min)
-
-    return ('\n'.join(css_parts), ''.join(css_min_parts))
+def generate_css(font_name: str, variant: str, weight: int, subsets: list[dict]) -> tuple[str, str]:
+    normal: list[str] = []
+    minified: list[str] = []
+    for item in subsets:
+        unicode_range = item["unicode_range"]
+        filename = item["filename"]
+        normal.append(
+            f"/* {item['id']} */\n"
+            "@font-face {\n"
+            f"  font-family: '{font_name}';\n"
+            "  font-style: normal;\n"
+            f"  font-weight: {weight};\n"
+            "  font-display: swap;\n"
+            f"  src: url('{filename}') format('woff2');\n"
+            f"  unicode-range: {unicode_range};\n"
+            "}"
+        )
+        minified.append(
+            f"@font-face{{font-family:'{font_name}';font-style:normal;"
+            f"font-weight:{weight};font-display:swap;src:url('{filename}') format('woff2');"
+            f"unicode-range:{unicode_range.replace(' ', '')}}}"
+        )
+    return "\n\n".join(normal) + ("\n" if normal else ""), "".join(minified)
 
 
-def format_file_size(size_bytes: int) -> str:
-    """
-    格式化文件大小
-
-    Args:
-        size_bytes: 字节数
-
-    Returns:
-        格式化后的字符串，如 "1.5 MB"
-    """
-    for unit in ['B', 'KB', 'MB', 'GB']:
-        if size_bytes < 1024.0:
-            return f"{size_bytes:.1f} {unit}"
-        size_bytes /= 1024.0
-    return f"{size_bytes:.1f} TB"
+def format_file_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} GB"
 
 
-def hash_id(id_value: Union[str, int], length: int = 32, salt: str = 'font-subset') -> str:
-    """
-    生成哈希 ID
-
-    Args:
-        id_value: 输入值，支持字符串和整数
-        length: 哈希长度（默认 32 字符）
-        salt: 盐值（默认 'font-subset'）
-
-    Returns:
-        哈希字符串
-    """
-    data = f"{id_value}{salt}".encode('utf-8')
-    hash_hex = sha256(data).hexdigest()
-    return hash_hex[:length]
+def replace_directory_atomically(staged: Path, destination: Path) -> None:
+    """同一文件系统内替换目录；替换失败时恢复旧目录。"""
+    backup = destination.with_name(f".{destination.name}.backup")
+    if backup.exists():
+        shutil.rmtree(backup)
+    had_destination = destination.exists()
+    try:
+        if had_destination:
+            os.replace(destination, backup)
+        os.replace(staged, destination)
+    except Exception:
+        if destination.exists():
+            shutil.rmtree(destination)
+        if had_destination and backup.exists():
+            os.replace(backup, destination)
+        raise
+    else:
+        if backup.exists():
+            shutil.rmtree(backup)

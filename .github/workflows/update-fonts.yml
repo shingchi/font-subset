@@ -1,0 +1,125 @@
+name: Update and Publish Fonts
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 0 * * 1"
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: font-subset-release
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      has_updates: ${{ steps.check.outputs.has_updates }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install WOFF2 and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y woff2
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      # 先恢复 npm 当前版本。后续检查会逐款验证恢复结果，缺失/不完整的字体
+      # 即使上游版本未变化，也会加入构建列表，保证每次发布都是四款字体的完整集合。
+      - name: Restore current npm package
+        id: restore
+        continue-on-error: true
+        run: |
+          PACKAGE_NAME=$(node -p "require('./package.json').name")
+          mkdir -p fonts "$RUNNER_TEMP/npm-package"
+          npm pack "$PACKAGE_NAME@latest" --pack-destination "$RUNNER_TEMP/npm-package"
+          PACKAGE_TARBALL=$(find "$RUNNER_TEMP/npm-package" -maxdepth 1 -type f -name '*.tgz' -print -quit)
+          if [ -n "$PACKAGE_TARBALL" ]; then
+            tar -xzf "$PACKAGE_TARBALL" -C fonts --strip-components=1
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check upstream releases and npm completeness
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/check_updates.py \
+            --config config/fonts.json \
+            --versions data/versions.json \
+            --output data/updates.json \
+            --output-dir fonts
+
+      - name: Build updated and missing fonts
+        if: steps.check.outputs.has_updates == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/process_fonts.py \
+            --config config/fonts.json \
+            --ranges config/unicode_ranges.json \
+            --updates data/updates.json \
+            --output fonts \
+            --versions data/versions.json \
+            --package package.json \
+            --threads 2
+
+      - name: Ensure package metadata and validate all fonts
+        if: steps.check.outputs.has_updates == 'true'
+        run: |
+          cp data/versions.json fonts/versions.json
+          python scripts/validate_package.py --config config/fonts.json --output fonts
+          test -s fonts/package.json
+          node -e "const p=require('./fonts/package.json'); if(p.name !== '@shingchil/webfont' || !Array.isArray(p.files)) process.exit(1)"
+
+      - name: Increment package patch version
+        if: steps.check.outputs.has_updates == 'true'
+        run: |
+          PACKAGE_NAME=$(node -p "require('./package.json').name")
+          CURRENT=$(npm view "$PACKAGE_NAME" version 2>/dev/null || echo "0.0.0")
+          npm version "$CURRENT" --no-git-tag-version
+          npm version patch --no-git-tag-version
+          cp package.json fonts/package.json
+
+      - name: Publish complete package to npm
+        if: steps.check.outputs.has_updates == 'true'
+        working-directory: fonts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm publish --provenance --access public
+
+      - name: Commit source version state
+        if: steps.check.outputs.has_updates == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/versions.json package.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update font releases and package version"
+            git push
+          fi
