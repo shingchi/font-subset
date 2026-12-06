@@ -1,7 +1,7 @@
 {
   "package": {
     "name": "@shingchil/webfont",
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   "fonts": {
     "LxgwWenkaiGB": {
@@ -16,5 +16,9 @@
     "Chillkai": {
       "version": "v2.000"
     }
-  }
+  },
+  "LxgwWenkaiGB": "v1.530",
+  "SourceHanSerif": "2.003R",
+  "ZhuqueFangsong": "v0.212",
+  "Chillkai": "v2.000"
 }
