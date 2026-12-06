@@ -6,7 +6,7 @@
       "description": "霞鹜文楷 GB",
       "files": [
         {
-          "asset_pattern": "LXGWWenKaiGB-Regular.ttf",
+          "asset_pattern": "^LXGWWenKaiGB-Regular\\.ttf$",
           "font_pattern": null,
           "variant": "Regular",
           "weight": 400
@@ -20,13 +20,13 @@
       "files": [
         {
           "asset_pattern": ".*SourceHanSerifSC.*\\.zip",
-          "font_pattern": "SourceHanSerifSC-Regular.otf",
+          "font_pattern": "^SourceHanSerifSC-Regular\\.otf$",
           "variant": "Regular",
           "weight": 400
         },
         {
           "asset_pattern": ".*SourceHanSerifSC.*\\.zip",
-          "font_pattern": "SourceHanSerifSC-Bold.otf",
+          "font_pattern": "^SourceHanSerifSC-Bold\\.otf$",
           "variant": "Bold",
           "weight": 700
         }
@@ -40,7 +40,7 @@
       "files": [
         {
           "asset_pattern": "ZhuqueFangsong.*\\.zip",
-          "font_pattern": "ZhuqueFangsong-Regular.ttf",
+          "font_pattern": "^ZhuqueFangsong-Regular\\.ttf$",
           "variant": "Regular",
           "weight": 400
         }
@@ -53,7 +53,7 @@
       "files": [
         {
           "asset_pattern": "^ChillKai\\.zip$",
-          "font_pattern": "ChillKai.ttf",
+          "font_pattern": "^ChillKai\\.ttf$",
           "variant": "Regular",
           "weight": 400
         }
