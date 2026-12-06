@@ -22,6 +22,8 @@ jobs:
       has_updates: ${{ steps.check.outputs.has_updates }}
 
     steps:
+      # ── 初始化环境 ────────────────────────────────────
+
       - name: Checkout
         uses: actions/checkout@v6
         with:
@@ -46,10 +48,39 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
+          registry-url: "https://registry.npmjs.org/"
+          package-manager-cache: false
 
-      # 恢复 npm 上已发布的完整字体包。
-      # 未更新的字体直接沿用 npm 当前版本中的文件。
+      # ── 保存原有 npm 版本记录 ─────────────────────────
+
+      - name: Preserve npm package version state
+        run: |
+          mkdir -p "$RUNNER_TEMP"
+
+          jq '.package // {}' data/versions.json \
+            > "$RUNNER_TEMP/package-version.json"
+
+          echo "Preserved package version state:"
+          cat "$RUNNER_TEMP/package-version.json"
+
+      # ── 检查 npm 认证 ─────────────────────────────────
+
+      - name: Verify npm authentication
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.npmrc
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::NPM_TOKEN secret is missing."
+            exit 1
+          fi
+
+          echo "Checking npm registry authentication..."
+
+          npm whoami --registry=https://registry.npmjs.org/
+
+      # ── 恢复 npm 已发布的完整字体包 ───────────────────
+
       - name: Restore current npm package
         id: restore
         continue-on-error: true
@@ -83,8 +114,8 @@ jobs:
             echo "::warning::Could not restore the published npm package."
           fi
 
-      # 检查上游版本，同时检查 npm 包是否包含四款字体的完整产物。
-      # 即使上游没有更新，只要 npm 包缺少字体，也会触发构建。
+      # ── 检查上游更新及 npm 包完整性 ───────────────────
+
       - name: Check upstream releases and npm completeness
         id: check
         env:
@@ -99,7 +130,8 @@ jobs:
           echo "Update information:"
           cat data/updates.json
 
-      # 只构建上游有更新或 npm 包中缺失的字体。
+      # ── 构建更新或缺失的字体 ─────────────────────────
+
       - name: Build updated and missing fonts
         if: steps.check.outputs.has_updates == 'true'
         env:
@@ -114,50 +146,53 @@ jobs:
             --package package.json \
             --threads 2
 
-      # 同步版本信息，并验证最终包中四款字体的完整产物。
-      - name: Ensure package metadata and validate all fonts
+      # ── 恢复 npm 版本记录 ─────────────────────────────
+
+      - name: Restore npm package version state
         if: steps.check.outputs.has_updates == 'true'
         run: |
-          cp data/versions.json fonts/versions.json
+          jq \
+            --slurpfile saved "$RUNNER_TEMP/package-version.json" \
+            '.package = ($saved[0] // {})' \
+            data/versions.json > "$RUNNER_TEMP/versions.json"
 
-          python scripts/validate_package.py \
-            --config config/fonts.json \
-            --output fonts
+          mv "$RUNNER_TEMP/versions.json" data/versions.json
 
-          test -s fonts/package.json
+          echo "Restored package version:"
+          jq '.package' data/versions.json
 
-          node -e "
-            const p = require('./fonts/package.json');
+      # ── 计算下一个 npm 版本 ───────────────────────────
 
-            if (p.name !== '@shingchil/webfont') {
-              throw new Error('Unexpected npm package name: ' + p.name);
-            }
-
-            if (!Array.isArray(p.files)) {
-              throw new Error('package.json files must be an array');
-            }
-          "
-
-      # 以 npm Registry 和本地 package.json 中较高的版本为基准，
-      # 自动递增 Patch，避免 npm version Version not changed。
       - name: Determine next npm version
         id: npm_version
         if: steps.check.outputs.has_updates == 'true'
         run: |
           PACKAGE_NAME=$(node -p "require('./package.json').name")
+
           LOCAL_VERSION=$(node -p "require('./package.json').version")
 
-          REGISTRY_VERSION=$(npm view "$PACKAGE_NAME" version 2>/dev/null || echo "0.0.0")
+          STORED_VERSION=$(jq -r '.package.version // "0.0.0"' \
+            data/versions.json)
+
+          REGISTRY_VERSION=$(npm view "$PACKAGE_NAME" version 2>/dev/null || true)
+
+          if [ -z "$REGISTRY_VERSION" ]; then
+            REGISTRY_VERSION="0.0.0"
+          fi
 
           echo "Package: $PACKAGE_NAME"
+          echo "Stored version: $STORED_VERSION"
           echo "Local version: $LOCAL_VERSION"
           echo "Registry version: $REGISTRY_VERSION"
 
-          NEW_VERSION=$(node - "$LOCAL_VERSION" "$REGISTRY_VERSION" <<'NODE'
+          NEW_VERSION=$(node - \
+            "$STORED_VERSION" \
+            "$LOCAL_VERSION" \
+            "$REGISTRY_VERSION" <<'NODE'
           const versions = process.argv.slice(2);
 
           function parseVersion(value) {
-            const match = value.match(
+            const match = String(value).trim().match(
               /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
             );
 
@@ -178,17 +213,15 @@ jobs:
             return 0;
           }
 
-          const parsed = versions.map(parseVersion);
-
-          const highest = parsed.reduce((a, b) =>
-            compare(a, b) >= 0 ? a : b
-          );
+          const highest = versions
+            .map(parseVersion)
+            .reduce((a, b) => compare(a, b) >= 0 ? a : b);
 
           if (!Number.isSafeInteger(highest[2] + 1)) {
             throw new Error('Patch version exceeds the safe integer limit');
           }
 
-          highest[2] += 1;
+          highest[2]++;
 
           process.stdout.write(highest.join('.'));
           NODE
@@ -197,39 +230,150 @@ jobs:
           echo "Next npm version: $NEW_VERSION"
           echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
 
-      # 更新根目录 package.json，然后同步到最终发布目录。
-      - name: Update package version
+      # ── 更新 npm 版本信息 ─────────────────────────────
+
+      - name: Update package version and versions.json
         if: steps.check.outputs.has_updates == 'true'
+        env:
+          NEW_VERSION: ${{ steps.npm_version.outputs.version }}
         run: |
-          NEW_VERSION="${{ steps.npm_version.outputs.version }}"
+          PACKAGE_NAME=$(node -p "require('./package.json').name")
 
           echo "Updating package version to $NEW_VERSION"
 
           npm version "$NEW_VERSION" --no-git-tag-version
 
-          cp package.json fonts/package.json
+          jq \
+            --arg name "$PACKAGE_NAME" \
+            --arg version "$NEW_VERSION" \
+            '.package = ((.package // {}) + {
+              name: $name,
+              version: $version
+            })' \
+            data/versions.json > "$RUNNER_TEMP/versions.json"
 
-          echo "Updated package.json:"
+          mv "$RUNNER_TEMP/versions.json" data/versions.json
+
+          echo "Root package version:"
           node -p "require('./package.json').version"
 
-          echo "Publish package.json:"
-          node -p "require('./fonts/package.json').version"
+          echo "Stored package information:"
+          jq '.package' data/versions.json
 
-      # 发布完整字体包。
-      - name: Publish complete package to npm
+      # ── 同步最终发布目录 ─────────────────────────────
+
+      - name: Prepare complete npm package
         if: steps.check.outputs.has_updates == 'true'
-        working-directory: fonts
+        run: |
+          cp package.json fonts/package.json
+          cp data/versions.json fonts/versions.json
+
+          echo "Package metadata synchronized."
+
+      # ── 验证四款字体完整性 ────────────────────────────
+
+      - name: Validate complete font package
+        if: steps.check.outputs.has_updates == 'true'
+        run: |
+          python scripts/validate_package.py \
+            --config config/fonts.json \
+            --output fonts
+
+          test -s fonts/package.json
+          test -s fonts/versions.json
+
+          node <<'NODE'
+          const fs = require('fs');
+
+          const pkg = JSON.parse(
+            fs.readFileSync('fonts/package.json', 'utf8')
+          );
+
+          const versions = JSON.parse(
+            fs.readFileSync('fonts/versions.json', 'utf8')
+          );
+
+          const root = JSON.parse(
+            fs.readFileSync('package.json', 'utf8')
+          );
+
+          if (pkg.name !== root.name) {
+            throw new Error('Published package name mismatch.');
+          }
+
+          if (pkg.version !== root.version) {
+            throw new Error('Published package version mismatch.');
+          }
+
+          if (versions.package?.name !== pkg.name) {
+            throw new Error('versions.json package name mismatch.');
+          }
+
+          if (versions.package?.version !== pkg.version) {
+            throw new Error('versions.json package version mismatch.');
+          }
+
+          if (!versions.fonts) {
+            throw new Error('Missing fonts version information.');
+          }
+
+          if (!Array.isArray(pkg.files)) {
+            throw new Error('package.json files must be an array.');
+          }
+
+          const expectedFonts = [
+            'LxgwWenkaiGB',
+            'SourceHanSerif',
+            'ZhuqueFangsong',
+            'Chillkai'
+          ];
+
+          for (const name of expectedFonts) {
+            if (!versions.fonts[name]) {
+              throw new Error(`Missing font version record: ${name}`);
+            }
+          }
+
+          console.log('Package name:', pkg.name);
+          console.log('Package version:', pkg.version);
+          console.log('Font package validation passed.');
+          NODE
+
+      # ── 发布前检查 npm 认证 ──────────────────────────
+
+      - name: Verify npm publish authentication
+        if: steps.check.outputs.has_updates == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.npmrc
         run: |
-          npm publish --provenance --access public
+          npm whoami --registry=https://registry.npmjs.org/
 
-      # 只有 npm 发布成功后，才提交本地版本状态。
+      # ── 发布完整字体包 ────────────────────────────────
+
+      - name: Publish complete package to npm
+        if: steps.check.outputs.has_updates == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ github.workspace }}/.npmrc
+        run: |
+          echo "Publishing package:"
+          node -p "require('./fonts/package.json').name"
+          node -p "require('./fonts/package.json').version"
+
+          npm publish ./fonts \
+            --provenance \
+            --access public \
+            --registry=https://registry.npmjs.org/
+
+      # ── 发布成功后提交 Git ────────────────────────────
+
       - name: Commit source version state
         if: steps.check.outputs.has_updates == 'true'
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add data/versions.json package.json
 
@@ -239,10 +383,12 @@ jobs:
 
           if ! git diff --cached --quiet; then
             git commit -m "chore: update font releases and package version"
-            git push origin HEAD:main
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           else
             echo "No source changes to commit."
           fi
+
+      # ── 没有更新 ─────────────────────────────────────
 
       - name: No updates
         if: steps.check.outputs.has_updates != 'true'

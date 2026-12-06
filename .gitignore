@@ -3,7 +3,5 @@ __pycache__/
 .venv/
 venv/
 .env
-data/updates.json
-data/*.tmp
 .font-subset-cache/
 fonts/.staging/
