@@ -14,6 +14,19 @@
       ]
     },
     {
+      "name": "LxgwWenKai",
+      "repo": "lxgw/LxgwWenKai",
+      "description": "霞鹜文楷",
+      "files": [
+        {
+          "asset_pattern": "^LXGWWenKai-Regular\\.ttf$",
+          "font_pattern": null,
+          "variant": "Regular",
+          "weight": 400
+        }
+      ]
+    },
+    {
       "name": "SourceHanSerif",
       "repo": "adobe-fonts/source-han-serif",
       "description": "思源宋体",
