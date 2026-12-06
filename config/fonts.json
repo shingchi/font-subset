@@ -52,7 +52,7 @@
       "description": "寒蝉正楷体",
       "files": [
         {
-          "asset_pattern": "ChillKai.*\\.zip",
+          "asset_pattern": "^ChillKai\\.zip$",
           "font_pattern": "ChillKai.ttf",
           "variant": "Regular",
           "weight": 400
