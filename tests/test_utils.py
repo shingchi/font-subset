@@ -1,70 +1,67 @@
-import sys
+import json
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from utils import hash_id, parse_unicode_range, generate_css
-from validate_package import validate_package
-from check_updates import _font_output_complete
+from src.utils import (
+    download_file,
+    extract_font_from_archive,
+    replace_directory_atomically,
+    write_json_atomic,
+    get_release_by_tag,
+)
 
 
 class UtilityTests(unittest.TestCase):
-    def test_unicode_ranges(self):
-        self.assertEqual(parse_unicode_range("U+0-FF"), [(0, 255)])
-        self.assertEqual(parse_unicode_range("U+4E00-9FFF, U+3000"), [(0x4E00, 0x9FFF), (0x3000, 0x3000)])
+    def test_download_rejects_non_http_url(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(ValueError): download_file("file:///etc/passwd", Path(temp) / "font.ttf")
 
-    def test_reject_invalid_range(self):
-        with self.assertRaises(ValueError):
-            parse_unicode_range("U+9FFF-4E00")
+    def test_safe_zip_font_extraction(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); archive = root / "fonts.zip"
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("nested/demo.ttf", b"font-bytes")
+            extracted = extract_font_from_archive(archive, root / "out", r"demo\.ttf")
+            self.assertIsNotNone(extracted)
+            self.assertEqual(extracted.read_bytes(), b"font-bytes")
 
-    def test_hash_compatibility(self):
-        self.assertEqual(hash_id("LxgwWenkaiGB-Regular-0"), "57d18d76f80e50f7723caaa8c16b949f"[:32])
-
-    def test_package_validation_requires_all_font_variants(self):
-        from tempfile import TemporaryDirectory
-        with TemporaryDirectory() as temporary:
-            base = Path(temporary)
-            config = base / "fonts.json"
-            config.write_text(
-                '{"fonts":[{"name":"Demo","files":[{"variant":"Regular"}]}]}',
-                encoding="utf-8",
-            )
-            self.assertTrue(validate_package(config, base / "output"))
-            font_dir = base / "output" / "Demo"
-            font_dir.mkdir(parents=True)
-            (font_dir / "Demo-Regular.css").write_text("a", encoding="utf-8")
-            (font_dir / "Demo-Regular.min.css").write_text("a", encoding="utf-8")
-            (font_dir / "Demo-Regular-abc.woff2").write_bytes(b"font")
-            (base / "output" / "versions.json").write_text(
-                '{"Demo":"v1"}', encoding="utf-8"
-            )
-            self.assertEqual(validate_package(config, base / "output"), [])
-
-    def test_incomplete_npm_font_is_detected_for_rebuild(self):
-        from tempfile import TemporaryDirectory
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            font = {"name": "Demo", "files": [{"variant": "Regular"}, {"variant": "Bold"}]}
-            directory = root / "Demo"
-            directory.mkdir()
-            (directory / "Demo-Regular.css").write_text("a", encoding="utf-8")
-            (directory / "Demo-Regular.min.css").write_text("a", encoding="utf-8")
-            (directory / "Demo-Regular-abc.woff2").write_bytes(b"font")
-            self.assertFalse(_font_output_complete(root, font))
-            (directory / "Demo-Bold.css").write_text("a", encoding="utf-8")
-            (directory / "Demo-Bold.min.css").write_text("a", encoding="utf-8")
-            (directory / "Demo-Bold-def.woff2").write_bytes(b"font")
-            self.assertTrue(_font_output_complete(root, font))
-
-    def test_css_outputs_same_faces(self):
-        normal, mini = generate_css("Example", "Regular", 400, [{
-            "id": "0", "filename": "subset.woff2", "unicode_range": "U+0000-00FF",
-        }])
-        self.assertIn("subset.woff2", normal)
-        self.assertIn("subset.woff2", mini)
-        self.assertIn("unicode-range", normal)
-        self.assertIn("unicode-range", mini)
+    def test_zip_path_traversal_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); archive = root / "bad.zip"
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("../evil.ttf", b"bad")
+            with self.assertRaises(RuntimeError):
+                extract_font_from_archive(archive, root / "out", r"evil\.ttf")
 
 
-if __name__ == "__main__":
-    unittest.main()
+    @patch("src.utils.make_session")
+    def test_get_release_by_tag_uses_exact_tag(self, make_session):
+        session = Mock()
+        response = Mock()
+        response.json.return_value = {"tag_name": "2.003R", "assets": []}
+        session.get.return_value = response
+        make_session.return_value = session
+
+        release = get_release_by_tag("adobe-fonts/source-han-serif", "2.003R")
+
+        self.assertEqual(release["tag_name"], "2.003R")
+        self.assertIn("/releases/tags/2.003R", session.get.call_args.args[0])
+        response.raise_for_status.assert_called_once()
+        session.close.assert_called_once()
+
+    def test_atomic_json_write_and_directory_replace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            json_path = root / "state.json"
+            write_json_atomic(json_path, {"version": "v2"})
+            self.assertEqual(json.loads(json_path.read_text()), {"version": "v2"})
+            old = root / "old"; old.mkdir(); (old / "old.txt").write_text("old")
+            staged = root / "staged"; staged.mkdir(); (staged / "new.txt").write_text("new")
+            replace_directory_atomically(staged, old)
+            self.assertFalse((old / "old.txt").exists())
+            self.assertEqual((old / "new.txt").read_text(), "new")
+
+if __name__ == "__main__": unittest.main()

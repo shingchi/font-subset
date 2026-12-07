@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "description": "Compatibility matrix for static, variable, UVS, and complex-shaping fonts.",
+  "fixtures": [
+    {
+      "id": "font-capability-inspection",
+      "kind": "synthetic",
+      "test": "tests.compatibility.test_font_inspector.FontInspectorCompatibilityTests.test_static_variable_uvs_and_layout_capabilities_are_detected",
+      "capabilities": [
+        "static-or-variable-detection",
+        "cmap-format-detection",
+        "GSUB",
+        "GPOS",
+        "script-tags"
+      ]
+    },
+    {
+      "id": "static-basic",
+      "kind": "synthetic",
+      "test": "tests.compatibility.test_static_font.StaticFontCompatibilityTests.test_static_font_round_trip_and_exact_cmap",
+      "capabilities": [
+        "cmap",
+        "glyph-closure",
+        "woff2-round-trip",
+        "static-weight"
+      ]
+    },
+    {
+      "id": "variable-wght",
+      "kind": "synthetic",
+      "test": "tests.compatibility.test_variable_font.VariableFontCompatibilityTests.test_variable_axes_survive_woff2_round_trip",
+      "capabilities": [
+        "fvar",
+        "wght-min-default-max",
+        "woff2-round-trip",
+        "harfbuzz"
+      ]
+    },
+    {
+      "id": "uvs-non-default",
+      "kind": "synthetic",
+      "test": "tests.compatibility.test_uvs_font.UVSFontCompatibilityTests.test_default_and_non_default_uvs_mappings_are_preserved",
+      "capabilities": [
+        "cmap-format-14",
+        "non-default-uvs",
+        "alternate-glyph-retention"
+      ]
+    },
+    {
+      "id": "gsub-gpos-latin",
+      "kind": "synthetic",
+      "test": "tests.compatibility.test_complex_shaping.ComplexShapingCompatibilityTests.test_gsub_ligature_and_gpos_kerning_survive_subsetting",
+      "capabilities": [
+        "GSUB-ligature",
+        "GPOS-kerning",
+        "harfbuzz"
+      ]
+    },
+    {
+      "id": "gsub-gpos-table-closure",
+      "kind": "synthetic",
+      "test": "tests.compatibility.test_complex_shaping.ComplexLayoutTableCompatibilityTests.test_gsub_gpos_tables_survive_woff2_subsetting",
+      "capabilities": [
+        "GSUB-table-closure",
+        "GPOS-table-closure",
+        "woff2-round-trip"
+      ]
+    }
+  ],
+  "real_font_regression": {
+    "enabled": "every GitHub Actions workflow run",
+    "sources": "fonts.json",
+    "versions": "config/versions.json",
+    "note": "The authoritative real-font list is generated from fonts.json on every run. This object contains only optional per-font regression overrides. Baselines use overrides first, then config/versions.json, then the latest published GitHub Release. New fonts are included automatically.",
+    "font_overrides": {
+      "LxgwWenkaiGB": {
+        "baseline_tag": "v1.530"
+      },
+      "LxgwWenKai": {
+        "baseline_tag": "v1.530"
+      },
+      "SourceHanSerif": {
+        "baseline_tag": "2.003R",
+        "class": "variable",
+        "capabilities": [
+          "fvar",
+          "cmap-format-14",
+          "uvs",
+          "woff2-round-trip",
+          "harfbuzz"
+        ],
+        "required_codepoints": [
+          19968,
+          20013,
+          25991,
+          37070
+        ],
+        "required_uvs": [
+          {
+            "base": 37070,
+            "selector": 65024
+          }
+        ]
+      },
+      "ZhuqueFangsong": {
+        "baseline_tag": "v0.212"
+      },
+      "Chillkai": {
+        "baseline_tag": "v2.000"
+      }
+    }
+  }
+}

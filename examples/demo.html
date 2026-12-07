@@ -1,48 +1,95 @@
+
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>字体子集化 CDN 使用示例</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shingchil/webfont@latest/LxgwWenkaiGB/LxgwWenkaiGB-Regular.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shingchil/webfont@latest/SourceHanSerif/SourceHanSerif-Regular.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shingchil/webfont@latest/ZhuqueFangsong/ZhuqueFangsong-Regular.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shingchil/webfont@latest/Chillkai/Chillkai-Regular.min.css">
+    <meta name="description" content="WebFont 字体子集化 CDN 使用示例">
+    <title>WebFont 字体子集化 CDN 使用示例</title>
+
+    <!-- 霞鹜文楷 GB -->
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/LxgwWenkaiGB/LxgwWenkaiGB-Regular.min.css"
+    >
+
+    <!-- 霞鹜文楷 -->
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/LxgwWenKai/LxgwWenKai-Regular.min.css"
+    >
+
+    <!-- 思源宋体（可变字体） -->
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/SourceHanSerif/SourceHanSerif-Variable.min.css"
+    >
+
+    <!-- 朱雀仿宋 -->
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/ZhuqueFangsong/ZhuqueFangsong-Regular.min.css"
+    >
+
+    <!-- 寒蝉正楷体 -->
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/Chillkai/Chillkai-Regular.min.css"
+    >
+
+    <!-- 文渊宋体（可变字体） -->
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/WenYuanSerif/WenYuanSerif-Variable.min.css"
+    >
 
     <style>
-        /* 样式 */
+        * {
+            box-sizing: border-box;
+        }
+
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-family:
+                -apple-system,
+                BlinkMacSystemFont,
+                "Segoe UI",
+                Roboto,
+                sans-serif;
             line-height: 1.6;
             max-width: 1000px;
             margin: 0 auto;
             padding: 20px;
             background: #f5f5f5;
+            color: #333;
         }
 
         .container {
-            background: white;
+            background: #fff;
             border-radius: 8px;
             padding: 30px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
         }
 
         h1 {
             color: #333;
-            border-bottom: 3px solid #4CAF50;
+            border-bottom: 3px solid #4caf50;
             padding-bottom: 10px;
         }
 
         h2 {
             color: #555;
-            margin-top: 30px;
+            margin-top: 32px;
+        }
+
+        h3 {
+            margin-top: 20px;
         }
 
         code {
-            /* background: #f4f4f4; */
             padding: 2px 6px;
             border-radius: 3px;
-            font-family: 'Courier New', monospace;
+            font-family: "Courier New", monospace;
+            overflow-wrap: anywhere;
         }
 
         pre {
@@ -53,9 +100,18 @@
             overflow-x: auto;
         }
 
+        pre code {
+            padding: 0;
+            background: transparent;
+        }
+
+        a {
+            color: #2196f3;
+        }
+
         .info-box {
             background: #e3f2fd;
-            border-left: 4px solid #2196F3;
+            border-left: 4px solid #2196f3;
             padding: 15px;
             margin: 20px 0;
             border-radius: 4px;
@@ -70,100 +126,274 @@
         }
 
         .font-demo {
-            margin: 20px 0;
+            margin: 16px 0;
             padding: 20px;
             background: #f9f9f9;
-            border-left: 4px solid #4CAF50;
+            border-left: 4px solid #4caf50;
             border-radius: 4px;
             font-size: 20px;
         }
 
         .font-demo p {
-            margin-top: 0;
+            margin: 0 0 8px;
+        }
+
+        .font-demo p:last-child {
             margin-bottom: 0;
         }
 
+        .font-name {
+            font-size: 14px;
+            color: #777;
+            margin-bottom: 8px;
+        }
+
+        .wenkai-gb-demo {
+            font-family: "LxgwWenkaiGB", serif;
+            line-height: 1.8;
+        }
+
         .wenkai-demo {
-            font-family: 'LxgwWenKaiGB', serif;
+            font-family: "LxgwWenKai", serif;
             line-height: 1.8;
         }
 
         .serif-demo {
-            font-family: 'SourceHanSerif', serif;
+            font-family: "SourceHanSerif", serif;
+            font-weight: 400;
             line-height: 1.8;
         }
 
         .zhuque-demo {
-            font-family: 'ZhuqueFangsong', serif;
+            font-family: "ZhuqueFangsong", serif;
             line-height: 1.8;
         }
-        
+
         .chillkai-demo {
-            font-family: 'Chillkai', serif;
+            font-family: "Chillkai", serif;
             line-height: 1.8;
+        }
+
+        .wenyuan-demo {
+            font-family: "WenYuanSerif", serif;
+            font-weight: 400;
+            line-height: 1.8;
+        }
+
+        .weight-demo {
+            margin: 12px 0;
+            padding: 16px;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+
+        .weight-demo p {
+            margin: 0 0 8px;
+        }
+
+        .weight-demo p:last-child {
+            margin-bottom: 0;
+        }
+
+        .weight-300 {
+            font-weight: 300;
+        }
+
+        .weight-400 {
+            font-weight: 400;
+        }
+
+        .weight-500 {
+            font-weight: 500;
+        }
+
+        .weight-600 {
+            font-weight: 600;
+        }
+
+        .weight-700 {
+            font-weight: 700;
+        }
+
+        ul {
+            padding-left: 24px;
+        }
+
+        li {
+            margin: 6px 0;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
+
+            .container {
+                padding: 18px;
+            }
+
+            .font-demo {
+                padding: 15px;
+                font-size: 18px;
+            }
         }
     </style>
 </head>
+
 <body>
     <div class="container">
-        <h1>🎨 字体子集化 CDN 使用示例</h1>
+        <h1>🎨 WebFont 字体子集化 CDN 使用示例</h1>
 
-        <h2>示例 1: 霞鹜文楷 GB</h2>
-        <div class="font-demo wenkai-demo">
+        <p>
+            本页面展示通过 jsDelivr CDN 加载
+            <strong>@shingchi/webfont</strong>
+            中六款中文字体的使用方法。
+        </p>
+
+        <h2>示例 1：霞鹜文楷 GB</h2>
+        <div class="font-demo wenkai-gb-demo">
             <p>这是霞鹜文楷 GB 字体的示例文本。</p>
             <p>The quick brown fox jumps over the lazy dog.</p>
             <p>天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。</p>
             <p>春眠不觉晓，处处闻啼鸟。夜来风雨声，花落知多少。</p>
         </div>
 
-        <h2>示例 2: 思源宋体</h2>
+        <h2>示例 2：霞鹜文楷</h2>
+        <div class="font-demo wenkai-demo">
+            <p>这是霞鹜文楷字体的示例文本。</p>
+            <p>The quick brown fox jumps over the lazy dog.</p>
+            <p>天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。</p>
+            <p>春眠不觉晓，处处闻啼鸟。夜来风雨声，花落知多少。</p>
+        </div>
+
+        <h2>示例 3：思源宋体（可变字体）</h2>
         <div class="font-demo serif-demo">
-            <p>这是思源宋体的示例文本。</p>
+            <p>这是思源宋体可变字体的示例文本。</p>
             <p>The quick brown fox jumps over the lazy dog.</p>
             <p>天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。</p>
             <p>春眠不觉晓，处处闻啼鸟。夜来风雨声，花落知多少。</p>
         </div>
 
-        <h2>示例 3: 朱雀仿宋</h2>
+        <h3>不同字重</h3>
+        <div class="weight-demo serif-demo">
+            <p class="weight-300">300：轻一些的文字效果</p>
+            <p class="weight-400">400：常规文字效果</p>
+            <p class="weight-500">500：中等文字效果</p>
+            <p class="weight-600">600：稍粗的文字效果</p>
+            <p class="weight-700">700：粗体文字效果</p>
+        </div>
+
+        <h2>示例 4：朱雀仿宋</h2>
         <div class="font-demo zhuque-demo">
-            <p>这是朱雀仿宋的示例文本。</p>
+            <p>这是朱雀仿宋字体的示例文本。</p>
             <p>The quick brown fox jumps over the lazy dog.</p>
             <p>天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。</p>
             <p>春眠不觉晓，处处闻啼鸟。夜来风雨声，花落知多少。</p>
         </div>
 
-        <h2>示例 4: 寒蝉正楷</h2>
+        <h2>示例 5：寒蝉正楷体</h2>
         <div class="font-demo chillkai-demo">
-            <p>这是寒蝉正楷的示例文本。</p>
+            <p>这是寒蝉正楷体的示例文本。</p>
             <p>The quick brown fox jumps over the lazy dog.</p>
             <p>天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。</p>
             <p>春眠不觉晓，处处闻啼鸟。夜来风雨声，花落知多少。</p>
+        </div>
+
+        <h2>示例 6：文渊宋体（可变字体）</h2>
+        <div class="font-demo wenyuan-demo">
+            <p>这是文渊宋体可变字体的示例文本。</p>
+            <p>The quick brown fox jumps over the lazy dog.</p>
+            <p>天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。</p>
+            <p>春眠不觉晓，处处闻啼鸟。夜来风雨声，花落知多少。</p>
+        </div>
+
+        <h3>不同字重</h3>
+        <div class="weight-demo wenyuan-demo">
+            <p class="weight-300">300：轻一些的文字效果</p>
+            <p class="weight-400">400：常规文字效果</p>
+            <p class="weight-500">500：中等文字效果</p>
+            <p class="weight-600">600：稍粗的文字效果</p>
+            <p class="weight-700">700：粗体文字效果</p>
         </div>
 
         <h2>📖 使用方法</h2>
 
-        <p>直接引用 CSS 文件</p>
-        <pre><code>&lt;!-- 在 HTML head 中引用 --&gt;
-&lt;link rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/@shingchil/webfont@latest/LxgwWenkaiGB-Regular.min.css"&gt;
+        <p>直接在 HTML 的 <code>&lt;head&gt;</code> 中引用对应 CSS：</p>
+
+        <pre><code>&lt;link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/SourceHanSerif/SourceHanSerif-Variable.min.css"
+&gt;
 
 &lt;style&gt;
 body {
-    font-family: 'LxgwWenkaiGB', serif;
+    font-family: "SourceHanSerif", serif;
+    font-weight: 400;
 }
 &lt;/style&gt;</code></pre>
 
+        <h3>可变字体</h3>
+
+        <p>
+            思源宋体和文渊宋体采用可变字体。
+            如果对应字体的变量轴支持指定字重范围，
+            可以直接使用 CSS 的 <code>font-weight</code> 调整字重：
+        </p>
+
+        <pre><code>.serif {
+    font-family: "SourceHanSerif", serif;
+    font-weight: 400;
+}
+
+.serif-bold {
+    font-family: "SourceHanSerif", serif;
+    font-weight: 700;
+}</code></pre>
+
         <h2>🎯 支持的字体</h2>
+
         <ul>
-            <li><strong>LxgwWenkaiGB</strong> - 霞鹜文楷 GB (Regular)</li>
-            <li><strong>SourceHanSerif</strong> - 思源宋体 (Regular, Bold)</li>
-            <li><strong>ZhuqueFangsong</strong> - 朱雀仿宋 (Regular)</li>
-            <li><strong>Chillkai</strong> - 寒蝉正楷 (Regular)</li>
+            <li><strong>LxgwWenkaiGB</strong>：霞鹜文楷 GB（Regular）</li>
+            <li><strong>LxgwWenKai</strong>：霞鹜文楷（Regular）</li>
+            <li><strong>SourceHanSerif</strong>：思源宋体（Variable）</li>
+            <li><strong>ZhuqueFangsong</strong>：朱雀仿宋（Regular）</li>
+            <li><strong>Chillkai</strong>：寒蝉正楷体（Regular）</li>
+            <li><strong>WenYuanSerif</strong>：文渊宋体（Variable）</li>
         </ul>
 
+        <div class="info-box">
+            <strong>💡 关于字体子集化：</strong>
+            <p>
+                字体文件经过 Unicode Range 子集化处理，
+                浏览器会根据页面字符加载对应的字体切片，
+                而不是一次性下载完整字体。
+            </p>
+        </div>
+
         <div class="warning-box">
-            <strong>⚠️ 注意：</strong>字体切片基于 Google Noto Serif SC 的 unicode-range 方案，字体中不存在的字符会被自动跳过。
+            <strong>⚠️ 注意：</strong>
+            <p>
+                字体切片基于 Unicode Range 方案生成。
+                字体本身不存在的字符不会因为子集化而被补充。
+                实际显示效果还取决于字体自身的字符覆盖范围。
+            </p>
         </div>
 
         <h2>📚 更多信息</h2>
-        <p>访问 <a href="https://github.com/shingchi/font-subset">字体子集化</a> 获取更多信息。</p>
+
+        <p>
+            项目地址：
+            <a href="https://github.com/shingchi/webfont">
+                GitHub - shingchi/webfont
+            </a>
+        </p>
+
+        <p>
+            npm：
+            <a href="https://www.npmjs.com/package/@shingchi/webfont">
+                @shingchi/webfont
+            </a>
+        </p>
+    </div>
+</body>
+</html>

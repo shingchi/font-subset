@@ -3,5 +3,8 @@ __pycache__/
 .venv/
 venv/
 .env
+.build/
+*.tmp
 .font-subset-cache/
 fonts/.staging/
+

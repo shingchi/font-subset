@@ -1,6 +1,6 @@
 {
-  "name": "@shingchil/webfont",
-  "version": "1.0.4",
+  "name": "@shingchi/webfont",
+  "version": "1.0.0",
   "description": "中文字体 webfont 子集",
   "files": [
     "Chillkai",
@@ -20,7 +20,7 @@
   "author": "shingchi",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shingchi/font-subset.git"
+    "url": "git+https://github.com/shingchi/webfont.git"
   },
   "license": "MIT",
   "publishConfig": {

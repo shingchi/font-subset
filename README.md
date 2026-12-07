@@ -1,148 +1,354 @@
-# Font Subset
+# WebFont
 
-自动跟踪上游中文字体 Release，并按 Google Noto Serif SC 的 Unicode 切片配置生成 WOFF2 Web 字体，发布至 npm：`@shingchil/webfont`。
-
-## 功能
-
-- 跟踪四款字体的上游 Release：霞鹜文楷 GB、思源宋体、朱雀仿宋、寒蝉正楷体。
-- 思源宋体保留 Regular（400）和 Bold（700）。
-- 朱雀仿宋跟踪 GitHub 预发布版本。
-- 使用 `config/unicode_ranges.json` 中现有切片范围，不在处理过程中改写配置。
-- 生成 WOFF2、普通 CSS 和压缩 CSS。
-- 通过稳定哈希生成子集文件名，兼容既有文件命名规则。
-- 字体级并行处理；单个字体的全部变体成功后才替换其正式目录。
-- 全部更新成功后才提交 `versions.json`，失败不会提前推进版本。
-- GitHub Actions 在同一工作流内完成检查、处理和发布，不再跨工作流传递 Artifact。
+自动跟踪上游字体 Release，使用 fontTools Subsetter 生成 WOFF2 Unicode 子集，并通过 HarfBuzz 对子集排版结果进行独立验证，最终发布到 npm：[`@shingchi/webfont`](https://www.npmjs.com/package/@shingchi/webfont)。
 
 ## 项目结构
 
 ```text
-font-subset/
+webfont/
 ├── .github/
 │   └── workflows/
 │       └── update-fonts.yml
 ├── config/
-│   ├── fonts.json
-│   └── unicode_ranges.json
-├── data/
+│   ├── unicode_ranges.json
 │   └── versions.json
-├── scripts/
-│   ├── check_updates.py
-│   ├── font_processor.py
-│   ├── process_fonts.py
-│   ├── release_manager.py
-│   ├── generate_font_list.py
+├── src/
+│   ├── __init__.py
+│   ├── config.py
+│   ├── downloader.py
+│   ├── font_inspector.py
+│   ├── subsetter.py
+│   ├── variable_font.py
+│   ├── validator.py
+│   ├── harfbuzz_validator.py
+│   ├── run_compatibility.py
+│   ├── css_generator.py
+│   ├── builder.py
 │   └── utils.py
 ├── tests/
-│   └── test_utils.py
-├── examples/
-├── package.json
-└── requirements.txt
+│   ├── compatibility/
+│   │   ├── font_factory.py
+│   │   ├── test_static_font.py
+│   │   ├── test_variable_font.py
+│   │   ├── test_uvs_font.py
+│   │   ├── test_font_inspector.py
+│   │   └── test_complex_shaping.py
+│   ├── fixtures/
+│   │   └── manifest.json
+│   ├── test_config.py
+│   ├── test_compatibility_runner.py
+│   ├── test_subsetter.py
+│   ├── test_variable_font.py
+│   ├── test_validator.py
+│   ├── test_css_generator.py
+│   └── test_builder.py
+├── fonts.json
+├── requirements.txt
+└── ...
 ```
 
-## 环境要求
+所有 Python 代码和命令入口统一位于 `src/`，通过 `python -m src.<module>` 执行；项目不保留旧版 `scripts/` 目录。
+
+## 功能
+
+- 跟踪 `fonts.json` 中配置的上游字体 Release。
+- 保留 `config/unicode_ranges.json` 中现有 101 个 Unicode Range 定义及 ID。
+- 使用 fontTools Subsetter 处理 TTF、OTF、GSUB/GPOS 和复合字形关系。
+- 自动识别 Variable Font，保留并检查变量轴；CSS 映射 `wght`、`wdth`、`ital`、`slnt` 标准轴。
+- 使用 HarfBuzz 对照源字体和子集字体的 cluster、advance、offset 与字形边界；不直接比较子集前后的 glyph ID，因为子集化会重新编号。
+- 输出 WOFF2、普通 CSS 和压缩 CSS。
+- WOFF2 文件名使用最终文件字节 SHA-256 前 12 位；静态字体使用 `Font-400-<hash>.woff2`，可变字体统一使用 `Font-vf-<hash>.woff2`。文件名不包含 Unicode Range ID；相同内容可以复用同一文件。
+- CSS 仅引用实际生成的 WOFF2 文件，并按实际文件内容生成。
+- 字体级并行处理；单款字体所有变体构建及验证成功后才原子替换其目录。
+- 任一字体构建失败不会推进版本记录；失败字体旧目录保持不变，未更新字体目录保持完整。
+
+## 支持的字体
+
+目前 `fonts.json` 配置了六款字体：
+
+| 字体名称 | 字体说明 | 类型 | 字重配置 |
+|---|---|---|---|
+| `LxgwWenkaiGB` | 霞鹜文楷 GB | 静态字体 | 400 |
+| `LxgwWenKai` | 霞鹜文楷 | 静态字体 | 400 |
+| `SourceHanSerif` | 思源宋体 | 可变字体 | 从 `fvar` 轴读取 |
+| `ZhuqueFangsong` | 朱雀仿宋 | 静态字体 | 400 |
+| `Chillkai` | 寒蝉正楷体 | 静态字体 | 400 |
+| `WenYuanSerif` | 文渊宋体 | 可变字体 | 从 `fvar` 轴读取 |
+
+静态字体使用固定字重构建；可变字体保留原始变量轴，不拆分为多个静态字重文件。
+
+## 配置
+
+`fonts.json` 只描述字体来源，不暴露正则表达式等下载器实现细节。每个文件配置三种来源之一：
+
+- `asset`：Release 中的独立文件名，支持 `*`、`?` 通配符。
+- `archive` + `file`：Release 压缩包名称（支持通配符）以及压缩包内字体文件名（精确匹配）。
+- `path`：仓库中的文件路径，自动使用当前 Release 的 Tag 下载。
+
+`variant` 用于区分同一字体的不同 face；`weight` 是静态字重，省略时默认为 400。`style` 省略时默认为 `normal`。可变字体无需填写静态字重，程序从 `fvar` 轴读取实际范围。
+
+例如，思源宋体直接从 Adobe 官方仓库的 Release Tag 下载简体中文 TTF 可变字体，不会下载包含所有地区字体的完整压缩包：
+
+```json
+{
+  "name": "SourceHanSerif",
+  "repo": "adobe-fonts/source-han-serif",
+  "description": "思源宋体",
+  "files": [
+    {
+      "path": "Variable/TTF/SourceHanSerifSC-VF.ttf",
+      "variant": "Variable"
+    }
+  ]
+}
+```
+
+文渊宋体使用 Release 中的独立可变字体附件：
+
+```json
+{
+  "name": "WenYuanSerif",
+  "repo": "takushun-wu/WenYuanFonts",
+  "description": "文渊宋体",
+  "files": [
+    {
+      "variant": "Variable",
+      "asset": "WenYuanSerifSCVF.otf"
+    }
+  ]
+}
+```
+
+其他来源示例：
+
+```json
+{
+  "name": "Example",
+  "repo": "owner/repository",
+  "files": [
+    {
+      "asset": "Example-Regular.ttf",
+      "variant": "Regular",
+      "weight": 400
+    },
+    {
+      "archive": "Example-*.zip",
+      "file": "Example-Bold.ttf",
+      "variant": "Bold",
+      "weight": 700
+    }
+  ]
+}
+```
+
+## 环境
 
 - Python 3.11+
-- Node.js 24（仅发布流程需要）
-- Python 依赖见 `requirements.txt`
+- Node.js 24（npm 发布）
+- `fonttools==4.61.1`
+- `brotli==1.2.0`
+- `requests==2.32.5`
+- `uharfbuzz==0.57.0`
 
-安装依赖：
+安装：
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-## 本地使用
+## 本地构建
 
-### 1. 检查上游更新
-
-```bash
-GITHUB_TOKEN=your_token python scripts/check_updates.py
-```
-
-Windows PowerShell：
-
-```powershell
-$env:GITHUB_TOKEN = "your_token"
-python scripts/check_updates.py
-```
-
-检查结果写入 `data/updates.json`。没有更新时该文件会写入空数组。
-
-### 2. 处理字体
+检查上游更新：
 
 ```bash
-python scripts/process_fonts.py --threads 2
+GITHUB_TOKEN=your_token python -m src.check_updates
 ```
 
-脚本只处理 `data/updates.json` 中列出的字体。构建成功后更新 `data/versions.json` 和 `fonts/versions.json`。
+处理 `.build/updates.json` 中的字体：
 
-### 3. 测试
+```bash
+python -m src.process_fonts --threads 2
+```
+
+测试：
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## 输出结构
+## 字体兼容性回归测试
+
+测试分为两层：
+
+### 合成字体回归
+
+每次 CI 都运行。
+
+通过 FontBuilder 生成小型、可控的 TTF，分别覆盖：
+
+- 普通静态字体。
+- 可变字体 `fvar/wght` 轴。
+- cmap format 14 的默认/非默认 UVS。
+- GSUB 连字。
+- GPOS kerning。
+- 字体检查器对静态/可变、UVS、GSUB/GPOS、cmap 格式和脚本标签等能力的识别。
+
+每类测试都验证子集化后的 WOFF2，而不只检查源字体是否能解析。
+
+### 真实字体回归
+
+`tests/fixtures/manifest.json` 记录真实字体的固定 Release Tag、能力类别和必测字符/UVS。
+
+GitHub Actions 每次运行都会执行：
+
+```bash
+python -m src.run_compatibility
+```
+
+测试程序从固定 Tag 下载或恢复缓存的字体源文件，对 manifest 中配置的每款字体构建代表性 WOFF2 子集，并执行 cmap、WOFF2 回读、UVS/可变轴和 HarfBuzz 验证。
+
+真实字体不提交到 Git，下载源文件缓存在 Actions Cache 中。
+
+新增字体时，应先判断它属于哪些能力类别，并为尚未覆盖的特性补充合成回归用例；随后将该字体加入真实字体基线，并配置固定 Release Tag、能力类别及必要的测试样本。
+
+**注意：`fonts.json` 是字体构建配置，`manifest.json` 是真实字体回归测试配置。新增字体不会仅因为加入 `fonts.json` 就自动进入真实字体回归矩阵。**
+
+合成测试在每次 Actions 运行时执行，真实字体测试按照 manifest 中的配置执行。任何测试失败都会阻止后续发布步骤。
+
+本地运行完整测试：
+
+```bash
+python -m compileall -q src tests
+python -m unittest discover -s tests -v
+```
+
+仅运行合成兼容性矩阵：
+
+```bash
+python -m unittest discover -s tests/compatibility -v
+```
+
+运行真实字体回归（需要网络访问 GitHub）：
+
+```bash
+GITHUB_TOKEN=your_token python -m src.run_compatibility
+```
+
+## npm 使用
+
+安装：
+
+```bash
+npm install @shingchi/webfont
+```
+
+也可以直接使用 jsDelivr CDN，无需安装 npm 包。
+
+### 引用 CSS
+
+例如，使用霞鹜文楷 GB：
+
+```html
+<link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/LxgwWenkaiGB/LxgwWenkaiGB-Regular.min.css"
+>
+```
+
+使用思源宋体可变字体：
+
+```html
+<link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/SourceHanSerif/SourceHanSerif-Variable.min.css"
+>
+```
+
+使用文渊宋体可变字体：
+
+```html
+<link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/@shingchi/webfont@latest/WenYuanSerif/WenYuanSerif-Variable.min.css"
+>
+```
+
+### CSS 字体族
+
+字体加载后，使用对应的字体族名称：
+
+```css
+body {
+    font-family: "LxgwWenkaiGB", serif;
+}
+
+.serif {
+    font-family: "SourceHanSerif", serif;
+    font-weight: 400;
+}
+
+.wenyuan {
+    font-family: "WenYuanSerif", serif;
+    font-weight: 400;
+}
+```
+
+可变字体的实际字重范围以字体自身的 `fvar` 轴和生成的 CSS 声明为准。
+
+更多使用示例见 [`examples/index.html`](examples/index.html)。
+
+## npm 输出结构
 
 ```text
 fonts/
 ├── LxgwWenkaiGB/
 │   ├── LxgwWenkaiGB-Regular.css
 │   ├── LxgwWenkaiGB-Regular.min.css
-│   └── *.woff2
+│   └── LxgwWenkaiGB-400-<12位SHA-256>.woff2
+├── LxgwWenKai/
+│   ├── LxgwWenKai-Regular.css
+│   ├── LxgwWenKai-Regular.min.css
+│   └── LxgwWenKai-400-<12位SHA-256>.woff2
 ├── SourceHanSerif/
-│   ├── SourceHanSerif-Regular.css
-│   ├── SourceHanSerif-Regular.min.css
-│   ├── SourceHanSerif-Bold.css
-│   ├── SourceHanSerif-Bold.min.css
-│   └── *.woff2
+│   ├── SourceHanSerif-Variable.css
+│   ├── SourceHanSerif-Variable.min.css
+│   └── SourceHanSerif-vf-<12位SHA-256>.woff2
 ├── ZhuqueFangsong/
+│   ├── ZhuqueFangsong-Regular.css
+│   ├── ZhuqueFangsong-Regular.min.css
+│   └── ZhuqueFangsong-400-<12位SHA-256>.woff2
 ├── Chillkai/
+│   ├── Chillkai-Regular.css
+│   ├── Chillkai-Regular.min.css
+│   └── Chillkai-400-<12位SHA-256>.woff2
+├── WenYuanSerif/
+│   ├── WenYuanSerif-Variable.css
+│   ├── WenYuanSerif-Variable.min.css
+│   └── WenYuanSerif-vf-<12位SHA-256>.woff2
 ├── package.json
 └── versions.json
 ```
 
-## CDN 引用
+以上为目录和文件命名示意，实际 WOFF2 文件名由最终文件字节的 SHA-256 前 12 位决定。
 
-沿用现有 jsDelivr npm CDN 地址：
+字体 CSS 使用同目录相对 URL，发布目录与 npm 包消费方式保持不变。每个 npm 版本包含该版本自己的 CSS 和字体文件；新版本可以采用新的内部文件名。
 
-```html
-<link
-  rel="stylesheet"
-  href="https://cdn.jsdelivr.net/npm/@shingchil/webfont@latest/LxgwWenkaiGB/LxgwWenkaiGB-Regular.css"
->
-```
+## 发布
 
-也可以使用压缩版：
+项目通过 GitHub Actions 自动跟踪上游字体更新，并发布到 npm：
 
-```html
-<link
-  rel="stylesheet"
-  href="https://cdn.jsdelivr.net/npm/@shingchil/webfont@latest/LxgwWenkaiGB/LxgwWenkaiGB-Regular.min.css"
->
-```
+[`@shingchi/webfont`](https://www.npmjs.com/package/@shingchi/webfont)。
 
-字体文件由 CSS 使用相对路径引用，因此 CSS 与对应 WOFF2 子集文件应保持在同一字体目录中。
+保留现有 `.github/workflows/update-fonts.yml` 工作流、GitHub Actions 权限、Trusted Publishing/npm provenance 和 npm 发布入口。
 
-## GitHub Actions / npm 发布
+工作流先恢复 npm 当前版本，再检查配置中的全部字体；缺失或更新的字体会重建，最终发布前验证完整包。
 
-工作流 `Update and Publish Fonts` 每周一自动运行，也支持手动触发。
+`config/versions.json` 仅在所有请求的字体构建成功后推进。
 
-需要在仓库配置 npm Trusted Publisher（GitHub Actions OIDC），发布环境使用 npm provenance。若尚未配置 Trusted Publisher，则需要改为使用 `NPM_TOKEN`，并在 workflow 的 publish step 中配置 `NODE_AUTH_TOKEN`。
+发布使用 GitHub Actions OIDC Trusted Publishing，不需要在仓库 Secrets 中保存长期 npm Token。工作流需要具有 `id-token: write` 权限，并确保 npm Trusted Publisher 配置与 GitHub 仓库、工作流文件及环境一致。
 
-工作流先从当前 npm 版本恢复已有产物，再逐款检查四款字体的全部变体。上游版本发生变化的字体会重新构建；上游未变化但 npm 包中缺失字体目录、CSS、压缩 CSS 或 WOFF2 子集的字体，也会使用其当前上游 Release 重新构建补齐。因此无论本轮更新几款字体，发布包始终包含配置中的全部四款字体及其全部变体。发布前会再次检查全部字体、变体和产物；任何一项缺失都会阻止发布。每次发布递增 package patch 版本。失败时不会推进字体版本记录，也不会执行发布步骤。
-
-优先建议配置 npm Trusted Publisher（GitHub Actions OIDC）。也可以在仓库 Secrets 中配置 `NPM_TOKEN`，工作流会自动使用该 Token。
-
-## 重要说明
-
-- 不要手动修改 `config/unicode_ranges.json`，除非确实计划调整切片方案。
-- 不要手动重命名已发布的 WOFF2 文件；文件名由既有哈希规则生成。
-- `data/versions.json` 表示已成功处理的上游版本，不是“检测到的最新版本”。
-- 字体构建先写入临时目录，成功后再替换对应字体目录。
-- 该仓库不携带上游字体源文件；构建时从各字体仓库的 Release 下载。
+旧 npm 包 `@shingchil/webfont` 停止更新，保留已有历史版本。本项目后续版本只发布到 `@shingchi/webfont`。
 
 ## License
 
-本项目采用 MIT License。字体文件的授权条款以各上游字体仓库的 LICENSE 为准。
+本项目采用 MIT License。字体文件授权以各上游字体仓库的 LICENSE 为准。

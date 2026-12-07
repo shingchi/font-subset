@@ -6,10 +6,9 @@
       "description": "霞鹜文楷 GB",
       "files": [
         {
-          "asset_pattern": "^LXGWWenKaiGB-Regular\\.ttf$",
-          "font_pattern": null,
           "variant": "Regular",
-          "weight": 400
+          "weight": 400,
+          "asset": "LXGWWenKaiGB-Regular.ttf"
         }
       ]
     },
@@ -19,10 +18,9 @@
       "description": "霞鹜文楷",
       "files": [
         {
-          "asset_pattern": "^LXGWWenKai-Regular\\.ttf$",
-          "font_pattern": null,
           "variant": "Regular",
-          "weight": 400
+          "weight": 400,
+          "asset": "LXGWWenKai-Regular.ttf"
         }
       ]
     },
@@ -32,16 +30,8 @@
       "description": "思源宋体",
       "files": [
         {
-          "asset_pattern": ".*SourceHanSerifSC.*\\.zip",
-          "font_pattern": "^SourceHanSerifSC-Regular\\.otf$",
-          "variant": "Regular",
-          "weight": 400
-        },
-        {
-          "asset_pattern": ".*SourceHanSerifSC.*\\.zip",
-          "font_pattern": "^SourceHanSerifSC-Bold\\.otf$",
-          "variant": "Bold",
-          "weight": 700
+          "path": "Variable/TTF/SourceHanSerifSC-VF.ttf",
+          "variant": "Variable"
         }
       ]
     },
@@ -52,10 +42,10 @@
       "pre_release": true,
       "files": [
         {
-          "asset_pattern": "ZhuqueFangsong.*\\.zip",
-          "font_pattern": "^ZhuqueFangsong-Regular\\.ttf$",
           "variant": "Regular",
-          "weight": 400
+          "weight": 400,
+          "archive": "ZhuqueFangsong*.zip",
+          "file": "ZhuqueFangsong-Regular.ttf"
         }
       ]
     },
@@ -65,10 +55,21 @@
       "description": "寒蝉正楷体",
       "files": [
         {
-          "asset_pattern": "^ChillKai\\.zip$",
-          "font_pattern": "^ChillKai\\.ttf$",
           "variant": "Regular",
-          "weight": 400
+          "weight": 400,
+          "archive": "ChillKai.zip",
+          "file": "ChillKai.ttf"
+        }
+      ]
+    },
+    {
+      "name": "WenYuanSerif",
+      "repo": "takushun-wu/WenYuanFonts",
+      "description": "文渊宋体",
+      "files": [
+        {
+          "variant": "Variable",
+          "asset": "WenYuanSerifSCVF.otf"
         }
       ]
     }

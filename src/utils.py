@@ -17,7 +17,6 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 
-ROOT = Path(__file__).resolve().parents[1]
 USER_AGENT = "font-subset/2.x (+https://github.com/shingchi/font-subset)"
 
 HTTP_TIMEOUT = (15, 180)
@@ -100,47 +99,8 @@ def make_session(token: str | None = None) -> requests.Session:
     return session
 
 
-def parse_unicode_range(value: str) -> list[tuple[int, int]]:
-    """解析 U+xxxx、U+xxxx-yyyy 和逗号分隔的 Unicode 范围。"""
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError("Unicode range must be a non-empty string")
-
-    result: list[tuple[int, int]] = []
-
-    for part in value.strip().split(","):
-        part = part.strip()
-
-        if part.upper().startswith("U+"):
-            part = part[2:]
-
-        match = re.fullmatch(
-            r"([0-9a-fA-F]{1,6})(?:-([0-9a-fA-F]{1,6}))?",
-            part,
-        )
-
-        if not match:
-            raise ValueError(f"Invalid Unicode range: {part!r}")
-
-        start = int(match.group(1), 16)
-        end = int(match.group(2), 16) if match.group(2) else start
-
-        if start > end or end > 0x10FFFF:
-            raise ValueError(f"Out-of-range Unicode interval: {part!r}")
-
-        result.append((start, end))
-
-    return result
 
 
-def hash_id(
-    id_value: str | int,
-    length: int = 32,
-    salt: str = "font-subset",
-) -> str:
-    """兼容旧版文件名：SHA256(f'{id_value}{salt}') 的前 32 位。"""
-    return hashlib.sha256(
-        f"{id_value}{salt}".encode("utf-8")
-    ).hexdigest()[:length]
 
 
 def get_release(
@@ -226,80 +186,32 @@ def get_release(
         session.close()
 
 
+
+
+
+
 def get_release_by_tag(
     repo: str,
     tag: str,
     token: str | None = None,
 ) -> dict:
-    """获取指定 Tag 对应的 GitHub Release。"""
-    if not isinstance(tag, str) or not tag.strip():
-        raise ValueError(
-            f"Invalid release tag for {repo}: {tag!r}"
-        )
-
+    """获取指定 tag 对应的 GitHub Release，供固定版本回归测试使用。"""
     session = make_session(token)
-
+    url = f"https://api.github.com/repos/{repo}/releases/tags/{quote(tag, safe='')}"
     try:
-        url = (
-            f"https://api.github.com/repos/{repo}/releases/tags/"
-            f"{quote(tag, safe='')}"
-        )
-
         response = session.get(url, timeout=(10, 60))
         response.raise_for_status()
-
         release = response.json()
-
-        if not isinstance(release, dict):
+        if not isinstance(release, dict) or release.get("draft"):
+            raise RuntimeError(f"Invalid or draft release for {repo}@{tag}")
+        actual_tag = release.get("tag_name")
+        if actual_tag != tag:
             raise RuntimeError(
-                f"Invalid release response from {repo} for tag {tag}"
+                f"Release tag mismatch for {repo}: expected {tag!r}, got {actual_tag!r}"
             )
-
-        if release.get("draft"):
-            raise RuntimeError(
-                f"{repo} tag {tag} points to a draft release"
-            )
-
-        if release.get("tag_name") != tag:
-            raise RuntimeError(
-                f"Release tag mismatch for {repo}: "
-                f"expected {tag!r}, "
-                f"got {release.get('tag_name')!r}"
-            )
-
         return release
-
     finally:
         session.close()
-
-
-def find_asset_by_pattern(
-    assets: list[dict],
-    pattern: str,
-) -> dict | None:
-    """使用完整文件名匹配唯一 Release 资源。"""
-    regex = re.compile(pattern, re.IGNORECASE)
-
-    matches = [
-        asset
-        for asset in assets
-        if regex.fullmatch(asset.get("name", ""))
-    ]
-
-    if not matches:
-        return None
-
-    if len(matches) > 1:
-        names = ", ".join(
-            item.get("name", "?") for item in matches
-        )
-
-        raise RuntimeError(
-            f"Asset pattern {pattern!r} is ambiguous: {names}"
-        )
-
-    return matches[0]
-
 
 def _is_safe_download_url(url: str) -> bool:
     """只允许 HTTP(S) 下载地址。"""
@@ -599,45 +511,6 @@ def extract_font_from_archive(
     return destination
 
 
-def generate_css(
-    font_name: str,
-    variant: str,
-    weight: int,
-    subsets: list[dict],
-) -> tuple[str, str]:
-    """生成普通 CSS 和压缩 CSS。"""
-    normal: list[str] = []
-    minified: list[str] = []
-
-    for item in subsets:
-        unicode_range = item["unicode_range"]
-        filename = item["filename"]
-
-        normal.append(
-            f"/* {item['id']} */\n"
-            "@font-face {\n"
-            f"  font-family: '{font_name}';\n"
-            "  font-style: normal;\n"
-            f"  font-weight: {weight};\n"
-            "  font-display: swap;\n"
-            f"  src: url('{filename}') format('woff2');\n"
-            f"  unicode-range: {unicode_range};\n"
-            "}"
-        )
-
-        minified.append(
-            f"@font-face{{font-family:'{font_name}';"
-            f"font-style:normal;font-weight:{weight};"
-            f"font-display:swap;src:url('{filename}') format('woff2');"
-            f"unicode-range:{unicode_range.replace(' ', '')}}}"
-        )
-
-    normal_css = "\n\n".join(normal)
-
-    if normal_css:
-        normal_css += "\n"
-
-    return normal_css, "".join(minified)
 
 
 def format_file_size(size: int) -> str:
