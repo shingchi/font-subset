@@ -1,6 +1,6 @@
 {
   "name": "@shingchi/webfont",
-  "version": "0.0.4",
+  "version": "1.0.0",
   "description": "中文字体 webfont 子集",
   "files": [
     "Chillkai",
