@@ -1,7 +1,9 @@
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from src.check_updates import _font_output_complete, check_updates
 
@@ -15,8 +17,8 @@ class UpdateCompletenessTests(unittest.TestCase):
             filename = f"Example-400-{digest[:12]}.woff2"
             (directory / filename).write_bytes(payload)
             css = f'@font-face{{src:url("{filename}");}}'
-            (directory / "Example-Regular.css").write_text(css)
-            (directory / "Example-Regular.min.css").write_text(css)
+            (directory / "Example-Regular.css").write_text(css, encoding="utf-8")
+            (directory / "Example-Regular.min.css").write_text(css, encoding="utf-8")
             font = {"name": "Example", "files": [{"variant": "Regular"}]}
             self.assertTrue(_font_output_complete(root, font))
 
@@ -45,7 +47,6 @@ class UpdateCompletenessTests(unittest.TestCase):
             )
             versions_path.write_text('{}', encoding="utf-8")
             release = {"tag_name": "2.003R", "assets": [], "html_url": "https://github.com/adobe-fonts/source-han-serif/releases/tag/2.003R"}
-            from unittest.mock import patch
             with patch("src.check_updates.get_release", return_value=release):
                 updates = check_updates(str(config_path), str(versions_path))
             self.assertEqual(updates[0]["version"], "2.003R")
@@ -64,4 +65,185 @@ class UpdateCompletenessTests(unittest.TestCase):
             font = {"name": "Example", "files": [{"variant": "Regular"}]}
             self.assertFalse(_font_output_complete(root, font))
 
-if __name__ == "__main__": unittest.main()
+    def test_force_build_includes_all_fonts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config_path = root / "fonts.json"
+            versions_path = root / "versions.json"
+
+            fonts = [
+                {
+                    "name": "FontA",
+                    "repo": "owner/font-a",
+                    "files": [{"path": "font.ttf", "variant": "Regular"}],
+                },
+                {
+                    "name": "FontB",
+                    "repo": "owner/font-b",
+                    "files": [{"path": "font.ttf", "variant": "Variable"}],
+                },
+            ]
+
+            config_path.write_text(
+                json.dumps({"fonts": fonts}),
+                encoding="utf-8",
+            )
+
+            versions_path.write_text(
+                json.dumps({
+                    "FontA": "v1.0",
+                    "FontB": "v2.0",
+                }),
+                encoding="utf-8",
+            )
+
+            releases = {
+                "owner/font-a": {
+                    "tag_name": "v1.0",
+                    "assets": [],
+                    "html_url": "https://example.com/font-a",
+                },
+                "owner/font-b": {
+                    "tag_name": "v2.0",
+                    "assets": [],
+                    "html_url": "https://example.com/font-b",
+                },
+            }
+
+            with patch(
+                "src.check_updates.get_release",
+                side_effect=lambda repo, *args: releases[repo],
+            ):
+                updates = check_updates(
+                    str(config_path),
+                    str(versions_path),
+                    force_build=True,
+                )
+
+            self.assertEqual(
+                {item["name"] for item in updates},
+                {"FontA", "FontB"},
+            )
+
+            self.assertTrue(
+                all(
+                    item["rebuild_reason"] == "force_build"
+                    for item in updates
+                )
+            )
+
+    def test_force_build_rebuilds_complete_fonts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config_path = root / "fonts.json"
+            versions_path = root / "versions.json"
+            output_dir = root / "fonts"
+
+            font_dir = output_dir / "FontA"
+            font_dir.mkdir(parents=True)
+
+            payload = b"complete font fixture"
+            digest = hashlib.sha256(payload).hexdigest()
+            filename = f"FontA-400-{digest[:12]}.woff2"
+
+            (font_dir / filename).write_bytes(payload)
+
+            css = f'@font-face{{src:url("{filename}");}}'
+            (font_dir / "FontA-Regular.css").write_text(css)
+            (font_dir / "FontA-Regular.min.css").write_text(css)
+
+            fonts = [
+                {
+                    "name": "FontA",
+                    "repo": "owner/font-a",
+                    "files": [{"path": "font.ttf", "variant": "Regular"}],
+                }
+            ]
+
+            config_path.write_text(
+                json.dumps({"fonts": fonts}),
+                encoding="utf-8",
+            )
+            versions_path.write_text(
+                json.dumps({"FontA": "v1.0"}),
+                encoding="utf-8",
+            )
+
+            release = {
+                "tag_name": "v1.0",
+                "assets": [],
+                "html_url": "https://example.com/font-a",
+            }
+
+            with patch(
+                "src.check_updates.get_release",
+                return_value=release,
+            ):
+                updates = check_updates(
+                    str(config_path),
+                    str(versions_path),
+                    output_dir=output_dir,
+                    force_build=True,
+                )
+
+            self.assertEqual(len(updates), 1)
+            self.assertEqual(updates[0]["name"], "FontA")
+            self.assertEqual(updates[0]["rebuild_reason"], "force_build")
+
+    def test_unchanged_complete_fonts_are_skipped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config_path = root / "fonts.json"
+            versions_path = root / "versions.json"
+            output_dir = root / "fonts"
+
+            fonts = [
+                {
+                    "name": "FontA",
+                    "repo": "owner/font-a",
+                    "files": [{"path": "font.ttf", "variant": "Regular"}],
+                }
+            ]
+
+            config_path.write_text(
+                json.dumps({"fonts": fonts}),
+                encoding="utf-8",
+            )
+            versions_path.write_text(
+                json.dumps({"FontA": "v1.0"}),
+                encoding="utf-8",
+            )
+
+            font_dir = output_dir / "FontA"
+            font_dir.mkdir(parents=True)
+
+            payload = b"complete font fixture"
+            digest = hashlib.sha256(payload).hexdigest()
+            filename = f"FontA-400-{digest[:12]}.woff2"
+
+            (font_dir / filename).write_bytes(payload)
+
+            css = f'@font-face{{src:url("{filename}");}}'
+            (font_dir / "FontA-Regular.css").write_text(css)
+            (font_dir / "FontA-Regular.min.css").write_text(css)
+
+            release = {
+                "tag_name": "v1.0",
+                "assets": [],
+                "html_url": "https://example.com/font-a",
+            }
+
+            with patch(
+                "src.check_updates.get_release",
+                return_value=release,
+            ):
+                updates = check_updates(
+                    str(config_path),
+                    str(versions_path),
+                    output_dir=output_dir,
+                )
+
+            self.assertEqual(updates, [])
+
+if __name__ == "__main__":
+    unittest.main()

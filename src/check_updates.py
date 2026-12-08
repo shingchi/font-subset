@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
 from __future__ import annotations
+
 import argparse, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -28,7 +28,13 @@ def _font_output_complete(output_dir: str | Path | None, font: dict) -> bool:
     return True
 
 
-def check_updates(config_path: str, versions_path: str, token: str | None = None, output_dir: str | Path | None = None) -> list[dict]:
+def check_updates(
+    config_path: str,
+    versions_path: str,
+    token: str | None = None,
+    output_dir: str | Path | None = None,
+    force_build: bool = False,
+) -> list[dict]:
     config = load_and_validate_fonts(config_path)
     versions = load_json(versions_path, default={})
     updates, errors = [], []
@@ -41,7 +47,7 @@ def check_updates(config_path: str, versions_path: str, token: str | None = None
             complete = _font_output_complete(output_dir, font)
             changed = versions.get(name) != version
             print(f"[{name}] latest={version}, current={versions.get(name, '(none)')}, package={'complete' if complete else 'incomplete'}")
-            if changed or not complete:
+            if force_build or changed or not complete:
                 assets = release.get("assets") or []
                 needs_release_assets = any(
                     "asset" in face or "archive" in face
@@ -50,7 +56,13 @@ def check_updates(config_path: str, versions_path: str, token: str | None = None
                 if needs_release_assets and not assets:
                     raise RuntimeError(f"Release {version} contains no downloadable assets")
                 updates.append({"name": name, "repo": repo, "version": version,
-                    "rebuild_reason": "upstream_update" if changed else "missing_package_files",
+                    "rebuild_reason": (
+                        "force_build"
+                        if force_build
+                        else "upstream_update"
+                        if changed
+                        else "missing_package_files"
+                    ),
                     "release_url": release.get("html_url", ""),
                     "assets": [{"name": a.get("name"), "browser_download_url": a.get("browser_download_url"), "size": a.get("size"), "digest": a.get("digest")} for a in assets]})
         except Exception as exc:
@@ -66,8 +78,19 @@ def main() -> int:
     parser.add_argument("--versions", default="config/versions.json")
     parser.add_argument("--output", default=".build/updates.json")
     parser.add_argument("--output-dir", default=None)
+    parser.add_argument(
+        "--force-build",
+        action="store_true",
+        help="Rebuild all configured fonts using their latest upstream releases",
+    )
     args = parser.parse_args()
-    updates = check_updates(args.config, args.versions, os.environ.get("GITHUB_TOKEN"), args.output_dir)
+    updates = check_updates(
+        args.config,
+        args.versions,
+        os.environ.get("GITHUB_TOKEN"),
+        args.output_dir,
+        args.force_build,
+    )
     write_json_atomic(args.output, updates)
     value = "true" if updates else "false"
     if os.environ.get("GITHUB_OUTPUT"):

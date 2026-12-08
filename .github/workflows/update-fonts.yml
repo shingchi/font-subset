@@ -2,6 +2,19 @@ name: Update and Publish Fonts
 
 on:
   workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Rebuild all fonts using their latest upstream releases"
+        required: false
+        default: false
+        type: boolean
+
+      force_publish:
+        description: "Force publish the complete package to npm"
+        required: false
+        default: false
+        type: boolean
+
   schedule:
     - cron: "0 0 * * 1"
 
@@ -10,15 +23,17 @@ permissions:
   id-token: write
 
 concurrency:
-  group: font-subset-release
+  group: webfont-release
   cancel-in-progress: false
 
 jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+
     outputs:
       has_updates: ${{ steps.check.outputs.has_updates }}
+      update_count: ${{ steps.check.outputs.update_count }}
 
     steps:
       - name: Checkout
@@ -61,36 +76,59 @@ jobs:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
-      # 先恢复 npm 当前版本。后续检查会逐款验证恢复结果，缺失/不完整的字体
-      # 即使上游版本未变化，也会加入构建列表，保证每次发布都是配置中的完整字体集合。
+      # 恢复 npm 当前发布版本。
+      # 如果恢复失败，后续完整性检查会识别缺失字体。
       - name: Restore current npm package
         id: restore
-        continue-on-error: true
         run: |
           PACKAGE_NAME=$(node -p "require('./package.json').name")
+
           mkdir -p fonts "$RUNNER_TEMP/npm-package"
-          npm pack "$PACKAGE_NAME@latest" --pack-destination "$RUNNER_TEMP/npm-package"
-          PACKAGE_TARBALL=$(find "$RUNNER_TEMP/npm-package" -maxdepth 1 -type f -name '*.tgz' -print -quit)
-          if [ -n "$PACKAGE_TARBALL" ]; then
+
+          if npm pack "$PACKAGE_NAME@latest" \
+            --pack-destination "$RUNNER_TEMP/npm-package"; then
+
+            PACKAGE_TARBALL=$(find "$RUNNER_TEMP/npm-package" \
+              -maxdepth 1 -type f -name '*.tgz' -print -quit)
+
+            if [ -z "$PACKAGE_TARBALL" ]; then
+              echo "restored=false" >> "$GITHUB_OUTPUT"
+              echo "Warning: npm package tarball was not found."
+              exit 0
+            fi
+
             tar -xzf "$PACKAGE_TARBALL" -C fonts --strip-components=1
+
             echo "restored=true" >> "$GITHUB_OUTPUT"
           else
             echo "restored=false" >> "$GITHUB_OUTPUT"
+            echo "Warning: Failed to restore the current npm package."
           fi
 
       - name: Check upstream releases and npm completeness
         id: check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_BUILD: ${{ inputs.force_build || false }}
         run: |
+          ARGS=()
+
+          if [ "$FORCE_BUILD" = "true" ]; then
+            ARGS+=(--force-build)
+          fi
+
           python -m src.check_updates \
             --config fonts.json \
             --versions config/versions.json \
             --output .build/updates.json \
-            --output-dir fonts
+            --output-dir fonts \
+            "${ARGS[@]}"
 
+      # force_publish 单独启用时，不构建字体。
+      # force_build 则始终强制重建全部字体。
       - name: Build updated and missing fonts
-        if: steps.check.outputs.has_updates == 'true'
+        id: build
+        if: ${{ steps.check.outputs.has_updates == 'true' && (!inputs.force_publish || inputs.force_build) }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -103,36 +141,214 @@ jobs:
             --package package.json \
             --threads 2
 
-      - name: Ensure package metadata and validate all fonts
-        if: steps.check.outputs.has_updates == 'true'
+      # 只有实际构建成功，才更新发布包中的字体版本状态。
+      # 单独 force_publish 时保留 npm 原包的 versions.json。
+      - name: Copy font version state
+        if: ${{ steps.build.outcome == 'success' }}
         run: |
           cp config/versions.json fonts/versions.json
-          python -m src.validate_package --config fonts.json --output fonts
-          test -s fonts/package.json
-          node -e "const p=require('./fonts/package.json'); if(p.name !== '@shingchi/webfont' || !Array.isArray(p.files)) process.exit(1)"
 
-      - name: Increment package patch version
-        if: steps.check.outputs.has_updates == 'true'
+      # 需要发布时才验证整个包。
+      # force_publish 不会自动触发字体构建，不完整的包会在此处失败。
+      - name: Ensure package metadata and validate all fonts
+        if: ${{ steps.check.outputs.has_updates == 'true' || inputs.force_publish }}
+        run: |
+          python -m src.validate_package \
+            --config fonts.json \
+            --output fonts
+
+          test -s fonts/package.json
+
+          node -e "
+            const p = require('./fonts/package.json');
+
+            if (
+              p.name !== '@shingchi/webfont' ||
+              !Array.isArray(p.files) ||
+              p.files.length === 0
+            ) {
+              throw new Error('Invalid fonts/package.json metadata or files manifest');
+            }
+          "
+
+      # 版本规则：
+      # 1. 根目录版本高于 npm latest：直接使用根目录版本。
+      # 2. 根目录版本等于或低于 npm latest：递增 npm latest 的 patch。
+      # 3. 仅在发布流程中更新根目录 package.json。
+      - name: Set package version
+        id: version
+        if: ${{ steps.check.outputs.has_updates == 'true' || inputs.force_publish }}
+        env:
+          PACKAGE_NAME: ${{ '' }}
         run: |
           PACKAGE_NAME=$(node -p "require('./package.json').name")
-          CURRENT=$(npm view "$PACKAGE_NAME" version 2>/dev/null || echo "0.0.0")
-          npm pkg set "version=$CURRENT"
-          npm version patch --no-git-tag-version
-          cp package.json fonts/package.json
+          LOCAL_VERSION=$(node -p "require('./package.json').version")
+          NPM_VERSION=$(npm view "$PACKAGE_NAME" version)
+
+          echo "Local version: $LOCAL_VERSION"
+          echo "npm version: $NPM_VERSION"
+
+          LOCAL_VERSION="$LOCAL_VERSION" \
+          NPM_VERSION="$NPM_VERSION" \
+          node <<'NODE'
+          const fs = require('node:fs');
+
+          function parseVersion(version) {
+            const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+
+            if (!match) {
+              throw new Error(
+                `Unsupported package version: ${version}. Expected major.minor.patch.`
+              );
+            }
+
+            return match.slice(1).map(BigInt);
+          }
+
+          function compareVersions(a, b) {
+            for (let i = 0; i < 3; i++) {
+              if (a[i] > b[i]) return 1;
+              if (a[i] < b[i]) return -1;
+            }
+
+            return 0;
+          }
+
+          const localVersion = process.env.LOCAL_VERSION;
+          const npmVersion = process.env.NPM_VERSION;
+
+          const local = parseVersion(localVersion);
+          const npm = parseVersion(npmVersion);
+
+          let nextVersion;
+
+          if (compareVersions(local, npm) > 0) {
+            nextVersion = localVersion;
+          } else {
+            const [major, minor, patch] = npm;
+
+            nextVersion = [
+              major,
+              minor,
+              patch + 1n
+            ].join('.');
+          }
+
+          const packagePath = 'package.json';
+          const pkg = JSON.parse(
+            fs.readFileSync(packagePath, 'utf8')
+          );
+
+          pkg.version = nextVersion;
+
+          fs.writeFileSync(
+            packagePath,
+            JSON.stringify(pkg, null, 2) + '\n'
+          );
+
+          console.log(`Selected version: ${nextVersion}`);
+
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `version=${nextVersion}\n`
+          );
+          NODE
+
+      # 同步包元数据，但保留恢复包原有的 files 清单。
+      - name: Sync package metadata
+        if: ${{ steps.check.outputs.has_updates == 'true' || inputs.force_publish }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+
+          const root = JSON.parse(
+            fs.readFileSync('package.json', 'utf8')
+          );
+
+          const targetPath = 'fonts/package.json';
+
+          const target = JSON.parse(
+            fs.readFileSync(targetPath, 'utf8')
+          );
+
+          if (!Array.isArray(target.files) || target.files.length === 0) {
+            throw new Error('fonts/package.json has no valid files manifest');
+          }
+
+          const files = target.files;
+
+          Object.assign(target, root);
+
+          target.files = files;
+
+          fs.writeFileSync(
+            targetPath,
+            JSON.stringify(target, null, 2) + '\n'
+          );
+          NODE
 
       - name: Publish complete package to npm
-        if: steps.check.outputs.has_updates == 'true'
+        if: ${{ steps.check.outputs.has_updates == 'true' || inputs.force_publish }}
         working-directory: fonts
         run: |
           npm publish --provenance --access public
 
+      # 只有 npm 发布成功后，才提交版本状态和 package.json。
       - name: Commit source version state
-        if: steps.check.outputs.has_updates == 'true'
+        if: ${{ steps.check.outputs.has_updates == 'true' || inputs.force_publish }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add config/versions.json package.json
+
           if ! git diff --cached --quiet; then
             git commit -m "chore: update font releases and package version"
             git push
+          fi
+
+      - name: Workflow summary
+        if: always()
+        env:
+          HAS_UPDATES: ${{ steps.check.outputs.has_updates }}
+          UPDATE_COUNT: ${{ steps.check.outputs.update_count }}
+          FORCE_BUILD: ${{ inputs.force_build || false }}
+          FORCE_PUBLISH: ${{ inputs.force_publish || false }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          BUILD_REQUIRED=false
+          PUBLISH_REQUIRED=false
+
+          if [ "$HAS_UPDATES" = "true" ] && [ "$FORCE_PUBLISH" != "true" ]; then
+            BUILD_REQUIRED=true
+            PUBLISH_REQUIRED=true
+          fi
+
+          if [ "$FORCE_BUILD" = "true" ]; then
+            BUILD_REQUIRED=true
+            PUBLISH_REQUIRED=true
+          fi
+
+          if [ "$FORCE_PUBLISH" = "true" ]; then
+            PUBLISH_REQUIRED=true
+          fi
+
+          {
+            echo "## WebFont Build Summary"
+            echo
+            echo "| Item | Result |"
+            echo "|---|---|"
+            echo "| Fonts need processing | ${UPDATE_COUNT:-0} |"
+            echo "| Force build | $FORCE_BUILD |"
+            echo "| Force publish | $FORCE_PUBLISH |"
+            echo "| Build required | $BUILD_REQUIRED |"
+            echo "| Publish required | $PUBLISH_REQUIRED |"
+            echo "| Package version | ${PACKAGE_VERSION:-Not published} |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$PUBLISH_REQUIRED" = "true" ]; then
+            echo "Package publication was requested."
+          else
+            echo "No changes, skipped publishing."
           fi
