@@ -17,7 +17,7 @@ def generate_css(family: str, style: str, weight: int,
     for item in subsets:
         by_file.setdefault(item["filename"], []).append(item["unicode_range"])
     lines: list[str] = []
-    for filename, ranges in sorted(by_file.items()):
+    for filename, ranges in by_file.items():
         unicode_range = ",\n    ".join(ranges)
         weight_axis = next((axis for axis in axes if axis["tag"] == "wght"), None)
         stretch_axis = next((axis for axis in axes if axis["tag"] == "wdth"), None)
