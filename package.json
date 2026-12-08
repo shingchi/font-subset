@@ -1,12 +1,13 @@
 {
   "name": "@shingchi/webfont",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "中文字体 webfont 子集",
   "files": [
     "Chillkai",
     "LxgwWenKai",
     "LxgwWenkaiGB",
     "SourceHanSerif",
+    "WenYuanSerif",
     "ZhuqueFangsong",
     "versions.json"
   ],
