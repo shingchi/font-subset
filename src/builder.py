@@ -72,7 +72,7 @@ class FontBuilder:
             built = build_subset(source_path, subset_codepoints, stage_dir, font_name, weight, uvs)
             structural = validate_woff2(built["path"], codepoints, axes, source_info["tables"], uvs)
             shaping = validate_shaping(source_path, built["path"], subset_codepoints, axes, uvs)
-            effective_range = range_text
+            effective_range = format_unicode_codepoints(set(codepoints))
             selector_range = format_unicode_codepoints(selectors)
             if selector_range:
                 effective_range += ", " + selector_range
