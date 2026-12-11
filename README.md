@@ -57,7 +57,7 @@ webfont/
 - 自动识别 Variable Font，保留并检查变量轴；CSS 映射 `wght`、`wdth`、`ital`、`slnt` 标准轴。
 - 使用 HarfBuzz 对照源字体和子集字体的 cluster、advance、offset 与字形边界；不直接比较子集前后的 glyph ID，因为子集化会重新编号。
 - 输出 WOFF2、普通 CSS 和压缩 CSS。
-- WOFF2 文件名使用最终文件字节 SHA-256 前 12 位，并追加 Unicode Range ID。静态字体使用 `Font-400-<hash>.<range-id>.woff2`，可变字体统一使用 `Font-vf-<hash>.<range-id>.woff2`。数字 Range ID 会去除配置中的方括号，命名 Range ID 保留原名称。不同 Range ID 使用不同文件名，即使生成内容相同也不会跨 Range 共用文件。
+- WOFF2 文件名使用最终文件字节 SHA-256 前 12 位，并追加 Unicode Range ID。静态字体使用 `Font-400-<hash>.<range-id>.woff2`，可变字体统一使用 `Font-vf-<hash>.<range-id>.woff2`。Range ID 直接使用 `config/unicode_ranges.json` 中的数字或英文 ID，不添加、不删除、不转换任何字符。不同 Range ID 使用不同文件名，即使生成内容相同也不会跨 Range 共用文件。
 - CSS 仅引用实际生成的 WOFF2 文件，并按实际文件内容生成。
 - 字体级并行处理；单款字体所有变体构建及验证成功后才原子替换其目录。
 - 任一字体构建失败不会推进版本记录；失败字体旧目录保持不变，未更新字体目录保持完整。
@@ -140,6 +140,34 @@ webfont/
   ]
 }
 ```
+
+### Unicode Range ID
+
+`config/unicode_ranges.json` 使用数字或英文字符串作为 Range ID，例如：
+
+```json
+{
+  "4": "U+1F1E9-1F1F5",
+  "21": "U+....",
+  "cyrillic": "U+....",
+  "latin-ext": "U+...."
+}
+```
+
+Range ID 会直接用于内部子集记录、CSS 对应的文件名以及最终 WOFF2 文件名。
+
+不使用方括号，不进行 ID 转换。
+
+例如：
+
+| 配置 ID | WOFF2 文件名后缀 |
+|---|---|
+| `"4"` | `.4.woff2` |
+| `"21"` | `.21.woff2` |
+| `"cyrillic"` | `.cyrillic.woff2` |
+| `"latin-ext"` | `.latin-ext.woff2` |
+
+`"[4]"` 这类带方括号的 ID 不属于有效格式，会在配置验证或构建时被拒绝。
 
 ## 环境
 
