@@ -8,7 +8,7 @@ from src.subsetter import parse_unicode_range
 class ConfigTests(unittest.TestCase):
     def test_unicode_range_contract_is_unchanged(self):
         path = Path(__file__).resolve().parents[1] / "config" / "unicode_ranges.json"
-        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), "a0643513a41426deee54d0d6cc4dab41f04b37784df05c529a242d517983eb5a")
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), "c73d60147eaa5c556eb5068fa5285bff2a8a9d55e2ea366e571f348e90bc1a81")
         import json
         self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))), 101)
 

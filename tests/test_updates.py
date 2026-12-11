@@ -11,28 +11,60 @@ from src.check_updates import _font_output_complete, check_updates
 class UpdateCompletenessTests(unittest.TestCase):
     def test_new_content_hash_format_is_complete(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp); directory = root / "Example"; directory.mkdir()
+            root = Path(temp)
+            directory = root / "Example"
+            directory.mkdir()
+
             payload = b"fake but nonempty woff2 fixture"
             digest = hashlib.sha256(payload).hexdigest()
-            filename = f"Example-400-{digest[:12]}.woff2"
+            filename = f"Example-400-{digest[:12]}.test.woff2"
+
             (directory / filename).write_bytes(payload)
+
             css = f'@font-face{{src:url("{filename}");}}'
-            (directory / "Example-Regular.css").write_text(css, encoding="utf-8")
-            (directory / "Example-Regular.min.css").write_text(css, encoding="utf-8")
-            font = {"name": "Example", "files": [{"variant": "Regular"}]}
+            (directory / "Example-Regular.css").write_text(
+                css,
+                encoding="utf-8",
+            )
+            (directory / "Example-Regular.min.css").write_text(
+                css,
+                encoding="utf-8",
+            )
+
+            font = {
+                "name": "Example",
+                "files": [{"variant": "Regular"}],
+            }
+
             self.assertTrue(_font_output_complete(root, font))
 
     def test_variable_vf_filename_is_complete(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp); directory = root / "Example"; directory.mkdir()
+            root = Path(temp)
+            directory = root / "Example"
+            directory.mkdir()
+
             payload = b"variable woff2 fixture"
             digest = hashlib.sha256(payload).hexdigest()
-            filename = f"Example-vf-{digest[:12]}.woff2"
+            filename = f"Example-vf-{digest[:12]}.test.woff2"
+
             (directory / filename).write_bytes(payload)
+
             css = f'@font-face{{src:url("{filename}");}}'
-            (directory / "Example-Variable.css").write_text(css)
-            (directory / "Example-Variable.min.css").write_text(css)
-            font = {"name": "Example", "files": [{"variant": "Variable"}]}
+            (directory / "Example-Variable.css").write_text(
+                css,
+                encoding="utf-8",
+            )
+            (directory / "Example-Variable.min.css").write_text(
+                css,
+                encoding="utf-8",
+            )
+
+            font = {
+                "name": "Example",
+                "files": [{"variant": "Variable"}],
+            }
+
             self.assertTrue(_font_output_complete(root, font))
 
     def test_repository_path_source_does_not_require_release_assets(self):
@@ -40,29 +72,63 @@ class UpdateCompletenessTests(unittest.TestCase):
             root = Path(temp)
             config_path = root / "fonts.json"
             versions_path = root / "versions.json"
+
             config_path.write_text(
                 '{"fonts":[{"name":"SourceHanSerif","repo":"adobe-fonts/source-han-serif",'
                 '"files":[{"path":"Variable/TTF/SourceHanSerifSC-VF.ttf","variant":"Variable"}]}]}',
                 encoding="utf-8",
             )
-            versions_path.write_text('{}', encoding="utf-8")
-            release = {"tag_name": "2.003R", "assets": [], "html_url": "https://github.com/adobe-fonts/source-han-serif/releases/tag/2.003R"}
-            with patch("src.check_updates.get_release", return_value=release):
-                updates = check_updates(str(config_path), str(versions_path))
+            versions_path.write_text("{}", encoding="utf-8")
+
+            release = {
+                "tag_name": "2.003R",
+                "assets": [],
+                "html_url": (
+                    "https://github.com/adobe-fonts/source-han-serif/"
+                    "releases/tag/2.003R"
+                ),
+            }
+
+            with patch(
+                "src.check_updates.get_release",
+                return_value=release,
+            ):
+                updates = check_updates(
+                    str(config_path),
+                    str(versions_path),
+                )
+
             self.assertEqual(updates[0]["version"], "2.003R")
             self.assertEqual(updates[0]["assets"], [])
 
     def test_old_range_id_filename_forces_rebuild(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp); directory = root / "Example"; directory.mkdir()
+            root = Path(temp)
+            directory = root / "Example"
+            directory.mkdir()
+
             payload = b"old file"
             digest = hashlib.sha256(payload).hexdigest()
+
+            # 旧格式：Range ID 位于哈希之前，必须判定为不完整。
             filename = f"Example-Regular-4-{digest[:12]}.woff2"
             (directory / filename).write_bytes(payload)
+
             css = f'@font-face{{src:url("{filename}");}}'
-            (directory / "Example-Regular.css").write_text(css)
-            (directory / "Example-Regular.min.css").write_text(css)
-            font = {"name": "Example", "files": [{"variant": "Regular"}]}
+            (directory / "Example-Regular.css").write_text(
+                css,
+                encoding="utf-8",
+            )
+            (directory / "Example-Regular.min.css").write_text(
+                css,
+                encoding="utf-8",
+            )
+
+            font = {
+                "name": "Example",
+                "files": [{"variant": "Regular"}],
+            }
+
             self.assertFalse(_font_output_complete(root, font))
 
     def test_force_build_includes_all_fonts(self):
@@ -88,7 +154,6 @@ class UpdateCompletenessTests(unittest.TestCase):
                 json.dumps({"fonts": fonts}),
                 encoding="utf-8",
             )
-
             versions_path.write_text(
                 json.dumps({
                     "FontA": "v1.0",
@@ -144,13 +209,19 @@ class UpdateCompletenessTests(unittest.TestCase):
 
             payload = b"complete font fixture"
             digest = hashlib.sha256(payload).hexdigest()
-            filename = f"FontA-400-{digest[:12]}.woff2"
+            filename = f"FontA-400-{digest[:12]}.test.woff2"
 
             (font_dir / filename).write_bytes(payload)
 
             css = f'@font-face{{src:url("{filename}");}}'
-            (font_dir / "FontA-Regular.css").write_text(css)
-            (font_dir / "FontA-Regular.min.css").write_text(css)
+            (font_dir / "FontA-Regular.css").write_text(
+                css,
+                encoding="utf-8",
+            )
+            (font_dir / "FontA-Regular.min.css").write_text(
+                css,
+                encoding="utf-8",
+            )
 
             fonts = [
                 {
@@ -188,7 +259,10 @@ class UpdateCompletenessTests(unittest.TestCase):
 
             self.assertEqual(len(updates), 1)
             self.assertEqual(updates[0]["name"], "FontA")
-            self.assertEqual(updates[0]["rebuild_reason"], "force_build")
+            self.assertEqual(
+                updates[0]["rebuild_reason"],
+                "force_build",
+            )
 
     def test_unchanged_complete_fonts_are_skipped(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -219,13 +293,19 @@ class UpdateCompletenessTests(unittest.TestCase):
 
             payload = b"complete font fixture"
             digest = hashlib.sha256(payload).hexdigest()
-            filename = f"FontA-400-{digest[:12]}.woff2"
+            filename = f"FontA-400-{digest[:12]}.test.woff2"
 
             (font_dir / filename).write_bytes(payload)
 
             css = f'@font-face{{src:url("{filename}");}}'
-            (font_dir / "FontA-Regular.css").write_text(css)
-            (font_dir / "FontA-Regular.min.css").write_text(css)
+            (font_dir / "FontA-Regular.css").write_text(
+                css,
+                encoding="utf-8",
+            )
+            (font_dir / "FontA-Regular.min.css").write_text(
+                css,
+                encoding="utf-8",
+            )
 
             release = {
                 "tag_name": "v1.0",
@@ -244,6 +324,7 @@ class UpdateCompletenessTests(unittest.TestCase):
                 )
 
             self.assertEqual(updates, [])
+
 
 if __name__ == "__main__":
     unittest.main()
