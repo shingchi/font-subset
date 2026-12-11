@@ -19,14 +19,17 @@ def make_test_font(path: Path, variable: bool = False) -> None:
     fb.setupCharacterMap({32: "space", 65: "A", 66: "B"})
 
     glyphs = {}
+
     for name in glyph_order:
         pen = TTGlyphPen(None)
+
         if name not in {".notdef", "space"}:
             pen.moveTo((100, 0))
             pen.lineTo((500, 0))
             pen.lineTo((500, 700))
             pen.lineTo((100, 700))
             pen.closePath()
+
         glyphs[name] = pen.glyph()
 
     fb.setupGlyf(glyphs)
@@ -93,6 +96,7 @@ class SubsetterTests(unittest.TestCase):
                 [65],
                 result["axes"],
             )
+
             self.assertEqual(report["cmap_count"], 1)
 
     def test_build_validate_and_shape_woff2(self):
@@ -120,6 +124,7 @@ class SubsetterTests(unittest.TestCase):
                 [65, 66],
                 [],
             )
+
             self.assertEqual(report["cmap_count"], 2)
 
             # Unrequested source cmap entries must not leak into a generated slice.
@@ -137,6 +142,7 @@ class SubsetterTests(unittest.TestCase):
                 [65],
                 [],
             )
+
             self.assertEqual(single_report["cmap_count"], 1)
 
             second = build_subset(
@@ -160,10 +166,50 @@ class SubsetterTests(unittest.TestCase):
                     [65, 66],
                     [],
                 )
+
                 self.assertGreater(
                     shaping["shaping_checks"],
                     0,
                 )
+
+    def test_range_id_is_optional(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.ttf"
+            make_test_font(source)
+
+            result = build_subset(
+                source,
+                [65],
+                root / "out",
+                "Example",
+                400,
+            )
+
+            self.assertRegex(
+                result["filename"],
+                r"^Example-400-[0-9a-f]{12}\.woff2$",
+            )
+
+    def test_none_range_id_omits_filename_suffix(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.ttf"
+            make_test_font(source)
+
+            result = build_subset(
+                source,
+                [65],
+                root / "out",
+                "Example",
+                400,
+                range_id=None,
+            )
+
+            self.assertRegex(
+                result["filename"],
+                r"^Example-400-[0-9a-f]{12}\.woff2$",
+            )
 
     def test_requested_unicode_variation_sequence_is_preserved(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -342,6 +388,7 @@ class SubsetterTests(unittest.TestCase):
                 numeric["sha256"],
                 named["sha256"],
             )
+
             self.assertNotEqual(
                 numeric["filename"],
                 named["filename"],

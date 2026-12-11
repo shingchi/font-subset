@@ -9,26 +9,42 @@ from src.check_updates import _font_output_complete, check_updates
 
 
 class UpdateCompletenessTests(unittest.TestCase):
+
+    def _write_font_output(
+        self,
+        root: Path,
+        filename: str,
+        variant: str = "Regular",
+        payload: bytes = b"fake but nonempty woff2 fixture",
+    ) -> None:
+        directory = root / "Example"
+        directory.mkdir(parents=True, exist_ok=True)
+
+        (directory / filename).write_bytes(payload)
+
+        css = f'@font-face{{src:url("{filename}");}}'
+
+        (directory / f"Example-{variant}.css").write_text(
+            css,
+            encoding="utf-8",
+        )
+
+        (directory / f"Example-{variant}.min.css").write_text(
+            css,
+            encoding="utf-8",
+        )
+
     def test_new_content_hash_format_is_complete(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            directory = root / "Example"
-            directory.mkdir()
-
             payload = b"fake but nonempty woff2 fixture"
             digest = hashlib.sha256(payload).hexdigest()
             filename = f"Example-400-{digest[:12]}.test.woff2"
 
-            (directory / filename).write_bytes(payload)
-
-            css = f'@font-face{{src:url("{filename}");}}'
-            (directory / "Example-Regular.css").write_text(
-                css,
-                encoding="utf-8",
-            )
-            (directory / "Example-Regular.min.css").write_text(
-                css,
-                encoding="utf-8",
+            self._write_font_output(
+                root,
+                filename,
+                payload=payload,
             )
 
             font = {
@@ -36,28 +52,90 @@ class UpdateCompletenessTests(unittest.TestCase):
                 "files": [{"variant": "Regular"}],
             }
 
-            self.assertTrue(_font_output_complete(root, font))
+            self.assertTrue(
+                _font_output_complete(root, font)
+            )
+
+    def test_static_filename_without_range_id_is_complete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = b"static woff2 fixture"
+            digest = hashlib.sha256(payload).hexdigest()
+            filename = f"Example-400-{digest[:12]}.woff2"
+
+            self._write_font_output(
+                root,
+                filename,
+                payload=payload,
+            )
+
+            font = {
+                "name": "Example",
+                "files": [{"variant": "Regular"}],
+            }
+
+            self.assertTrue(
+                _font_output_complete(root, font)
+            )
+
+    def test_static_filename_with_numeric_range_id_is_complete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = b"static numeric range fixture"
+            digest = hashlib.sha256(payload).hexdigest()
+            filename = f"Example-400-{digest[:12]}.4.woff2"
+
+            self._write_font_output(
+                root,
+                filename,
+                payload=payload,
+            )
+
+            font = {
+                "name": "Example",
+                "files": [{"variant": "Regular"}],
+            }
+
+            self.assertTrue(
+                _font_output_complete(root, font)
+            )
+
+    def test_static_filename_with_named_range_id_is_complete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = b"static named range fixture"
+            digest = hashlib.sha256(payload).hexdigest()
+            filename = (
+                f"Example-400-{digest[:12]}.latin-ext.woff2"
+            )
+
+            self._write_font_output(
+                root,
+                filename,
+                payload=payload,
+            )
+
+            font = {
+                "name": "Example",
+                "files": [{"variant": "Regular"}],
+            }
+
+            self.assertTrue(
+                _font_output_complete(root, font)
+            )
 
     def test_variable_vf_filename_is_complete(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            directory = root / "Example"
-            directory.mkdir()
-
             payload = b"variable woff2 fixture"
             digest = hashlib.sha256(payload).hexdigest()
             filename = f"Example-vf-{digest[:12]}.test.woff2"
 
-            (directory / filename).write_bytes(payload)
-
-            css = f'@font-face{{src:url("{filename}");}}'
-            (directory / "Example-Variable.css").write_text(
-                css,
-                encoding="utf-8",
-            )
-            (directory / "Example-Variable.min.css").write_text(
-                css,
-                encoding="utf-8",
+            self._write_font_output(
+                root,
+                filename,
+                variant="Variable",
+                payload=payload,
             )
 
             font = {
@@ -65,7 +143,57 @@ class UpdateCompletenessTests(unittest.TestCase):
                 "files": [{"variant": "Variable"}],
             }
 
-            self.assertTrue(_font_output_complete(root, font))
+            self.assertTrue(
+                _font_output_complete(root, font)
+            )
+
+    def test_variable_vf_filename_without_range_id_is_complete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = b"variable no range fixture"
+            digest = hashlib.sha256(payload).hexdigest()
+            filename = f"Example-vf-{digest[:12]}.woff2"
+
+            self._write_font_output(
+                root,
+                filename,
+                variant="Variable",
+                payload=payload,
+            )
+
+            font = {
+                "name": "Example",
+                "files": [{"variant": "Variable"}],
+            }
+
+            self.assertTrue(
+                _font_output_complete(root, font)
+            )
+
+    def test_variable_vf_filename_with_named_range_id_is_complete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = b"variable named range fixture"
+            digest = hashlib.sha256(payload).hexdigest()
+            filename = (
+                f"Example-vf-{digest[:12]}.cyrillic.woff2"
+            )
+
+            self._write_font_output(
+                root,
+                filename,
+                variant="Variable",
+                payload=payload,
+            )
+
+            font = {
+                "name": "Example",
+                "files": [{"variant": "Variable"}],
+            }
+
+            self.assertTrue(
+                _font_output_complete(root, font)
+            )
 
     def test_repository_path_source_does_not_require_release_assets(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -78,7 +206,11 @@ class UpdateCompletenessTests(unittest.TestCase):
                 '"files":[{"path":"Variable/TTF/SourceHanSerifSC-VF.ttf","variant":"Variable"}]}]}',
                 encoding="utf-8",
             )
-            versions_path.write_text("{}", encoding="utf-8")
+
+            versions_path.write_text(
+                "{}",
+                encoding="utf-8",
+            )
 
             release = {
                 "tag_name": "2.003R",
@@ -98,8 +230,14 @@ class UpdateCompletenessTests(unittest.TestCase):
                     str(versions_path),
                 )
 
-            self.assertEqual(updates[0]["version"], "2.003R")
-            self.assertEqual(updates[0]["assets"], [])
+            self.assertEqual(
+                updates[0]["version"],
+                "2.003R",
+            )
+            self.assertEqual(
+                updates[0]["assets"],
+                [],
+            )
 
     def test_old_range_id_filename_forces_rebuild(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -110,15 +248,20 @@ class UpdateCompletenessTests(unittest.TestCase):
             payload = b"old file"
             digest = hashlib.sha256(payload).hexdigest()
 
-            # 旧格式：Range ID 位于哈希之前，必须判定为不完整。
-            filename = f"Example-Regular-4-{digest[:12]}.woff2"
+            # Old format: Range ID appeared before the hash.
+            filename = (
+                f"Example-Regular-4-{digest[:12]}.woff2"
+            )
+
             (directory / filename).write_bytes(payload)
 
             css = f'@font-face{{src:url("{filename}");}}'
+
             (directory / "Example-Regular.css").write_text(
                 css,
                 encoding="utf-8",
             )
+
             (directory / "Example-Regular.min.css").write_text(
                 css,
                 encoding="utf-8",
@@ -129,7 +272,9 @@ class UpdateCompletenessTests(unittest.TestCase):
                 "files": [{"variant": "Regular"}],
             }
 
-            self.assertFalse(_font_output_complete(root, font))
+            self.assertFalse(
+                _font_output_complete(root, font)
+            )
 
     def test_force_build_includes_all_fonts(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -141,12 +286,22 @@ class UpdateCompletenessTests(unittest.TestCase):
                 {
                     "name": "FontA",
                     "repo": "owner/font-a",
-                    "files": [{"path": "font.ttf", "variant": "Regular"}],
+                    "files": [
+                        {
+                            "path": "font.ttf",
+                            "variant": "Regular",
+                        }
+                    ],
                 },
                 {
                     "name": "FontB",
                     "repo": "owner/font-b",
-                    "files": [{"path": "font.ttf", "variant": "Variable"}],
+                    "files": [
+                        {
+                            "path": "font.ttf",
+                            "variant": "Variable",
+                        }
+                    ],
                 },
             ]
 
@@ -154,6 +309,7 @@ class UpdateCompletenessTests(unittest.TestCase):
                 json.dumps({"fonts": fonts}),
                 encoding="utf-8",
             )
+
             versions_path.write_text(
                 json.dumps({
                     "FontA": "v1.0",
@@ -214,10 +370,12 @@ class UpdateCompletenessTests(unittest.TestCase):
             (font_dir / filename).write_bytes(payload)
 
             css = f'@font-face{{src:url("{filename}");}}'
+
             (font_dir / "FontA-Regular.css").write_text(
                 css,
                 encoding="utf-8",
             )
+
             (font_dir / "FontA-Regular.min.css").write_text(
                 css,
                 encoding="utf-8",
@@ -227,7 +385,12 @@ class UpdateCompletenessTests(unittest.TestCase):
                 {
                     "name": "FontA",
                     "repo": "owner/font-a",
-                    "files": [{"path": "font.ttf", "variant": "Regular"}],
+                    "files": [
+                        {
+                            "path": "font.ttf",
+                            "variant": "Regular",
+                        }
+                    ],
                 }
             ]
 
@@ -235,6 +398,7 @@ class UpdateCompletenessTests(unittest.TestCase):
                 json.dumps({"fonts": fonts}),
                 encoding="utf-8",
             )
+
             versions_path.write_text(
                 json.dumps({"FontA": "v1.0"}),
                 encoding="utf-8",
@@ -275,7 +439,12 @@ class UpdateCompletenessTests(unittest.TestCase):
                 {
                     "name": "FontA",
                     "repo": "owner/font-a",
-                    "files": [{"path": "font.ttf", "variant": "Regular"}],
+                    "files": [
+                        {
+                            "path": "font.ttf",
+                            "variant": "Regular",
+                        }
+                    ],
                 }
             ]
 
@@ -283,6 +452,7 @@ class UpdateCompletenessTests(unittest.TestCase):
                 json.dumps({"fonts": fonts}),
                 encoding="utf-8",
             )
+
             versions_path.write_text(
                 json.dumps({"FontA": "v1.0"}),
                 encoding="utf-8",
@@ -298,10 +468,12 @@ class UpdateCompletenessTests(unittest.TestCase):
             (font_dir / filename).write_bytes(payload)
 
             css = f'@font-face{{src:url("{filename}");}}'
+
             (font_dir / "FontA-Regular.css").write_text(
                 css,
                 encoding="utf-8",
             )
+
             (font_dir / "FontA-Regular.min.css").write_text(
                 css,
                 encoding="utf-8",

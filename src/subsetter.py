@@ -55,7 +55,7 @@ def parse_unicode_range(value: str) -> list[tuple[int, int]]:
 
         if low > high or high > 0x10FFFF:
             raise ValueError(
-                f"Invalid unicode range bounds: {part!r}"
+                f"Invalid Unicode range bounds: {part!r}"
             )
 
         intervals.append((low, high))
@@ -115,12 +115,18 @@ def build_subset(
         list[tuple[int, str | None]],
     ] | None = None,
     *,
-    range_id: str,
+    range_id: str | None = None,
 ) -> dict[str, Any]:
     source_path = Path(source_path)
     output_dir = Path(output_dir)
 
-    filename_range_id = validate_range_id(range_id)
+    # Range ID is optional.
+    # None means that no ID suffix is added to the filename.
+    filename_range_id = (
+        validate_range_id(range_id)
+        if range_id is not None
+        else None
+    )
 
     if not codepoints:
         raise ValueError(
@@ -322,9 +328,15 @@ def build_subset(
         else str(weight)
     )
 
+    range_suffix = (
+        f".{filename_range_id}"
+        if filename_range_id is not None
+        else ""
+    )
+
     filename = (
-        f"{font_name}-{weight_label}-{digest[:12]}."
-        f"{filename_range_id}.woff2"
+        f"{font_name}-{weight_label}-{digest[:12]}"
+        f"{range_suffix}.woff2"
     )
 
     final_path = output_dir / filename

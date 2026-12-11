@@ -23,12 +23,11 @@ class StaticFontCompatibilityTests(unittest.TestCase):
                 root / "out",
                 "StaticFixture",
                 400,
-                range_id="test",
             )
 
             self.assertRegex(
                 result["filename"],
-                r"^StaticFixture-400-[0-9a-f]{12}\.test\.woff2$",
+                r"^StaticFixture-400-[0-9a-f]{12}\.woff2$",
             )
 
             report = validate_woff2(

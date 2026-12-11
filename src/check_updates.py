@@ -21,14 +21,16 @@ def _font_output_complete(
         return True
 
     directory = Path(output_dir) / font["name"]
+
     if not directory.is_dir():
         return False
 
     filename_pattern = re.compile(
         rf"{re.escape(font['name'])}-"
         rf"(?:vf|[0-9mp]+(?:-[0-9mp]+)?)-"
-        rf"([0-9a-f]{{12}})\."
-        rf"([A-Za-z0-9_-]+)\.woff2"
+        rf"([0-9a-f]{{12}})"
+        rf"(?:\.([A-Za-z0-9_-]+))?"
+        rf"\.woff2"
     )
 
     for face in font.get("files", []):
@@ -37,7 +39,10 @@ def _font_output_complete(
         for suffix in (".css", ".min.css"):
             css_path = directory / f"{font['name']}-{variant}{suffix}"
 
-            if not css_path.is_file() or css_path.stat().st_size == 0:
+            if (
+                not css_path.is_file()
+                or css_path.stat().st_size == 0
+            ):
                 return False
 
             content = css_path.read_text(encoding="utf-8")
@@ -58,13 +63,17 @@ def _font_output_complete(
                     return False
 
                 match = filename_pattern.fullmatch(url)
+
                 if not match:
                     return False
 
                 expected_hash = match.group(1)
                 font_path = directory / url
 
-                if not font_path.is_file() or font_path.stat().st_size == 0:
+                if (
+                    not font_path.is_file()
+                    or font_path.stat().st_size == 0
+                ):
                     return False
 
                 actual_hash = hashlib.sha256(
@@ -100,6 +109,7 @@ def check_updates(
             )
 
             version = release.get("tag_name")
+
             if not version:
                 raise RuntimeError("Release has no tag_name")
 

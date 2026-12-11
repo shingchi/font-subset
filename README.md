@@ -57,7 +57,9 @@ webfont/
 - 自动识别 Variable Font，保留并检查变量轴；CSS 映射 `wght`、`wdth`、`ital`、`slnt` 标准轴。
 - 使用 HarfBuzz 对照源字体和子集字体的 cluster、advance、offset 与字形边界；不直接比较子集前后的 glyph ID，因为子集化会重新编号。
 - 输出 WOFF2、普通 CSS 和压缩 CSS。
-- WOFF2 文件名使用最终文件字节 SHA-256 前 12 位，并追加 Unicode Range ID。静态字体使用 `Font-400-<hash>.<range-id>.woff2`，可变字体统一使用 `Font-vf-<hash>.<range-id>.woff2`。Range ID 直接使用 `config/unicode_ranges.json` 中的数字或英文 ID，不添加、不删除、不转换任何字符。不同 Range ID 使用不同文件名，即使生成内容相同也不会跨 Range 共用文件。
+- WOFF2 文件名使用最终文件字节 SHA-256 前 12 位。Unicode Range ID 为可选项：有 ID 时追加到文件名，没有 ID 时不追加。静态字体使用 `Font-400-<hash>[.<range-id>].woff2`，可变字体统一使用 `Font-vf-<hash>[.<range-id>].woff2`。
+- Range ID 直接使用配置中的数字或英文 ID，不添加、不删除、不转换任何字符。
+- 不同 Range ID 使用不同文件名，即使生成内容相同也不会跨 Range 共用文件。
 - CSS 仅引用实际生成的 WOFF2 文件，并按实际文件内容生成。
 - 字体级并行处理；单款字体所有变体构建及验证成功后才原子替换其目录。
 - 任一字体构建失败不会推进版本记录；失败字体旧目录保持不变，未更新字体目录保持完整。
@@ -143,7 +145,15 @@ webfont/
 
 ### Unicode Range ID
 
-`config/unicode_ranges.json` 使用数字或英文字符串作为 Range ID，例如：
+`config/unicode_ranges.json` 用于定义 Unicode 子集范围。每个条目由 Range ID 和对应的 Unicode 范围组成。
+
+Range ID 是可选的。底层子集构建接口允许调用者不提供 Range ID：
+
+- 提供 Range ID：生成的 WOFF2 文件名追加对应的 ID。
+- 不提供 Range ID：生成的 WOFF2 文件名不追加 ID。
+- 提供 ID 时，直接使用原始 ID，不添加、不删除、不转换任何字符。
+
+例如，配置中可以使用数字或英文字符串作为 Range ID：
 
 ```json
 {
@@ -154,20 +164,29 @@ webfont/
 }
 ```
 
-Range ID 会直接用于内部子集记录、CSS 对应的文件名以及最终 WOFF2 文件名。
+对应的文件名如下：
 
-不使用方括号，不进行 ID 转换。
-
-例如：
-
-| 配置 ID | WOFF2 文件名后缀 |
+| Range ID | WOFF2 文件名 |
 |---|---|
-| `"4"` | `.4.woff2` |
-| `"21"` | `.21.woff2` |
-| `"cyrillic"` | `.cyrillic.woff2` |
-| `"latin-ext"` | `.latin-ext.woff2` |
+| `"4"` | `Font-400-<hash>.4.woff2` |
+| `"21"` | `Font-400-<hash>.21.woff2` |
+| `"cyrillic"` | `Font-400-<hash>.cyrillic.woff2` |
+| `"latin-ext"` | `Font-400-<hash>.latin-ext.woff2` |
+| 不提供 ID | `Font-400-<hash>.woff2` |
 
-`"[4]"` 这类带方括号的 ID 不属于有效格式，会在配置验证或构建时被拒绝。
+可变字体使用相同的命名规则，只是字重标识统一为 `vf`：
+
+| Range ID | WOFF2 文件名 |
+|---|---|
+| `"4"` | `Font-vf-<hash>.4.woff2` |
+| `"cyrillic"` | `Font-vf-<hash>.cyrillic.woff2` |
+| 不提供 ID | `Font-vf-<hash>.woff2` |
+
+有效 ID 只允许使用英文字母、数字、下划线和连字符，即 `[A-Za-z0-9_-]+`。
+
+不使用方括号，也不对 ID 进行自动转换。例如，`"[4]"` 不属于有效格式，应当被拒绝，而不是自动转换成 `"4"`。
+
+需要注意：当前正式字体构建仍可从 `config/unicode_ranges.json` 读取并传入已有的 Range ID；可选能力主要保证底层 `build_subset()` 接口及不需要 Range ID 的调用场景能够正常工作。无需为了支持可选 ID 而删除现有配置中的 ID。
 
 ## 环境
 
@@ -332,32 +351,37 @@ fonts/
 ├── LxgwWenkaiGB/
 │   ├── LxgwWenkaiGB-Regular.css
 │   ├── LxgwWenkaiGB-Regular.min.css
-│   └── LxgwWenkaiGB-400-<12位SHA-256>.<range-id>.woff2
+│   └── LxgwWenkaiGB-400-<12位SHA-256>[.<range-id>].woff2
 ├── LxgwWenKai/
 │   ├── LxgwWenKai-Regular.css
 │   ├── LxgwWenKai-Regular.min.css
-│   └── LxgwWenKai-400-<12位SHA-256>.<range-id>.woff2
+│   └── LxgwWenKai-400-<12位SHA-256>[.<range-id>].woff2
 ├── SourceHanSerif/
 │   ├── SourceHanSerif-Variable.css
 │   ├── SourceHanSerif-Variable.min.css
-│   └── SourceHanSerif-vf-<12位SHA-256>.<range-id>.woff2
+│   └── SourceHanSerif-vf-<12位SHA-256>[.<range-id>].woff2
 ├── ZhuqueFangsong/
 │   ├── ZhuqueFangsong-Regular.css
 │   ├── ZhuqueFangsong-Regular.min.css
-│   └── ZhuqueFangsong-400-<12位SHA-256>.<range-id>.woff2
+│   └── ZhuqueFangsong-400-<12位SHA-256>[.<range-id>].woff2
 ├── Chillkai/
 │   ├── Chillkai-Regular.css
 │   ├── Chillkai-Regular.min.css
-│   └── Chillkai-400-<12位SHA-256>.<range-id>.woff2
+│   └── Chillkai-400-<12位SHA-256>[.<range-id>].woff2
 ├── WenYuanSerif/
 │   ├── WenYuanSerif-Variable.css
 │   ├── WenYuanSerif-Variable.min.css
-│   └── WenYuanSerif-vf-<12位SHA-256>.<range-id>.woff2
+│   └── WenYuanSerif-vf-<12位SHA-256>[.<range-id>].woff2
 ├── package.json
 └── versions.json
 ```
 
-以上为目录和文件命名示意，实际 WOFF2 文件名由最终文件字节的 SHA-256 前 12 位决定。
+以上为目录和文件命名示意：
+
+- `<12位SHA-256>` 是最终 WOFF2 文件字节的 SHA-256 前 12 位。
+- `[.<range-id>]` 表示可选的 Range ID 后缀，不是文件名中的方括号字符。
+- 有 Range ID 时，文件名追加 `.<range-id>`。
+- 没有 Range ID 时，文件名直接以 `.woff2` 结尾。
 
 字体 CSS 使用同目录相对 URL，发布目录与 npm 包消费方式保持不变。每个 npm 版本包含该版本自己的 CSS 和字体文件；新版本可以采用新的内部文件名。
 

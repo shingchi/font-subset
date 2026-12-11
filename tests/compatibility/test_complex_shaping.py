@@ -72,7 +72,6 @@ class ComplexShapingCompatibilityTests(unittest.TestCase):
                 root / "out",
                 "ComplexFixture",
                 400,
-                range_id="test",
             )
 
             validate_woff2(
@@ -114,7 +113,6 @@ class ComplexLayoutTableCompatibilityTests(unittest.TestCase):
                 root / "out",
                 "LayoutFixture",
                 400,
-                range_id="test",
             )
 
             report = validate_woff2(

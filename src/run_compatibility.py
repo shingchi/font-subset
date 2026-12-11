@@ -324,7 +324,6 @@ def _validate_real_fixture(
                 name,
                 weight,
                 selected_uvs,
-                range_id="test",
             )
 
             structural = validate_woff2(

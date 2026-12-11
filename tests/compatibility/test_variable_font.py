@@ -52,12 +52,11 @@ class VariableFontCompatibilityTests(unittest.TestCase):
                 root / "out",
                 "VariableFixture",
                 400,
-                range_id="test",
             )
 
             self.assertRegex(
                 result["filename"],
-                r"^VariableFixture-vf-[0-9a-f]{12}\.test\.woff2$",
+                r"^VariableFixture-vf-[0-9a-f]{12}\.woff2$",
             )
 
             validate_woff2(

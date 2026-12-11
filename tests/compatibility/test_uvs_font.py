@@ -42,7 +42,6 @@ class UVSFontCompatibilityTests(unittest.TestCase):
                 "UVSFixture",
                 400,
                 selected,
-                range_id="test",
             )
 
             report = validate_woff2(
