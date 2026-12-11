@@ -41,23 +41,23 @@ class SubsetterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); source = root / "variable.ttf"
             make_test_font(source, variable=True)
-            result = build_subset(source, [65], root / "out", "Example", 400)
-            self.assertRegex(result["filename"], r"^Example-vf-[0-9a-f]{12}\.woff2$")
+            result = build_subset(source, [65], root / "out", "Example", 400, range_id="cyrillic")
+            self.assertRegex(result["filename"], r"^Example-vf-[0-9a-f]{12}\.cyrillic\.woff2$")
             report = validate_woff2(result["path"], [65], result["axes"])
             self.assertEqual(report["cmap_count"], 1)
 
     def test_build_validate_and_shape_woff2(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); source = root / "source.ttf"; make_test_font(source)
-            result = build_subset(source, [65, 66], root / "out", "Example", 400)
-            self.assertRegex(result["filename"], r"^Example-400-[0-9a-f]{12}\.woff2$")
+            result = build_subset(source, [65, 66], root / "out", "Example", 400, range_id="[4]")
+            self.assertRegex(result["filename"], r"^Example-400-[0-9a-f]{12}\.4\.woff2$")
             report = validate_woff2(result["path"], [65, 66], [])
             self.assertEqual(report["cmap_count"], 2)
             # Unrequested source cmap entries must not leak into a generated slice.
-            second = build_subset(source, [65], root / "single", "Example", 400)
+            second = build_subset(source, [65], root / "single", "Example", 400, range_id="[4]")
             single_report = validate_woff2(second["path"], [65], [])
             self.assertEqual(single_report["cmap_count"], 1)
-            second = build_subset(source, [65, 66], root / "again", "Example", 400)
+            second = build_subset(source, [65, 66], root / "again", "Example", 400, range_id="[4]")
             self.assertEqual(result["filename"], second["filename"])
             if importlib.util.find_spec("uharfbuzz"):
                 shaping = validate_shaping(source, result["path"], [65, 66], [])
@@ -84,7 +84,7 @@ class SubsetterTests(unittest.TestCase):
             font.close()
 
             expected_uvs = {0xFE00: [(65, "B")]}
-            result = build_subset(source, [65, 0xFE00], root / "out", "UVSTest", 400, expected_uvs)
+            result = build_subset(source, [65, 0xFE00], root / "out", "UVSTest", 400, expected_uvs, range_id="cyrillic")
             report = validate_woff2(result["path"], [65], [], expected_variation_sequences=expected_uvs)
             self.assertEqual(report["cmap_count"], 1)
 
@@ -116,8 +116,13 @@ class SubsetterTests(unittest.TestCase):
             # survives subset() with its lazily loaded raw payload intact.
             with patch("src.subsetter.subset.Subsetter.subset", autospec=True):
                 result = build_subset(
-                    source, [65, 0xFE00], root / "out", "UVSRawTest", 400,
+                    source,
+                    [65, 0xFE00],
+                    root / "out",
+                    "UVSRawTest",
+                    400,
                     {0xFE00: [(65, "B")]},
+                    range_id="cyrillic",
                 )
 
             report = validate_woff2(
@@ -132,5 +137,60 @@ class SubsetterTests(unittest.TestCase):
         self.assertNotIn("\u200c", samples)
         self.assertNotIn("\u200d", samples)
         self.assertIn("A", samples)
+
+    def test_range_id_filename_normalization(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.ttf"
+            make_test_font(source)
+
+            cases = {
+                "[4]": ".4.woff2",
+                "[21]": ".21.woff2",
+                "cyrillic": ".cyrillic.woff2",
+                "vietnamese": ".vietnamese.woff2",
+                "latin-ext": ".latin-ext.woff2",
+                "latin": ".latin.woff2",
+            }
+
+            for range_id, suffix in cases.items():
+                result = build_subset(
+                    source, [65], root / range_id.replace("/", "_"),
+                    "Example", 400,
+                    range_id=range_id,
+                )
+                self.assertTrue(result["filename"].endswith(suffix))
+
+    def test_different_range_ids_produce_different_filenames(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.ttf"
+            make_test_font(source)
+
+            numeric = build_subset(
+                source, [65], root / "numeric", "Example", 400,
+                range_id="[4]",
+            )
+            named = build_subset(
+                source, [65], root / "named", "Example", 400,
+                range_id="cyrillic",
+            )
+
+            self.assertEqual(numeric["sha256"], named["sha256"])
+            self.assertNotEqual(numeric["filename"], named["filename"])
+
+    def test_invalid_range_id_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.ttf"
+            make_test_font(source)
+
+            for range_id in ("", "[4", "4]", "latin.ext", "../latin", "latin ext"):
+                with self.subTest(range_id=range_id):
+                    with self.assertRaises(ValueError):
+                        build_subset(
+                            source, [65], root / "out", "Example", 400,
+                            range_id=range_id,
+                        )
 
 if __name__ == "__main__": unittest.main()

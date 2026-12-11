@@ -69,7 +69,15 @@ class FontBuilder:
             uvs = select_variation_sequences(source_info["variation_sequences"], set(codepoints))
             selectors = set(uvs)
             subset_codepoints = sorted(set(codepoints) | selectors)
-            built = build_subset(source_path, subset_codepoints, stage_dir, font_name, weight, uvs)
+            built = build_subset(
+                source_path,
+                subset_codepoints,
+                stage_dir,
+                font_name,
+                weight,
+                uvs,
+                range_id=range_id,
+            )
             structural = validate_woff2(built["path"], codepoints, axes, source_info["tables"], uvs)
             shaping = validate_shaping(source_path, built["path"], subset_codepoints, axes, uvs)
             effective_range = format_unicode_codepoints(set(codepoints))

@@ -57,7 +57,7 @@ webfont/
 - 自动识别 Variable Font，保留并检查变量轴；CSS 映射 `wght`、`wdth`、`ital`、`slnt` 标准轴。
 - 使用 HarfBuzz 对照源字体和子集字体的 cluster、advance、offset 与字形边界；不直接比较子集前后的 glyph ID，因为子集化会重新编号。
 - 输出 WOFF2、普通 CSS 和压缩 CSS。
-- WOFF2 文件名使用最终文件字节 SHA-256 前 12 位；静态字体使用 `Font-400-<hash>.woff2`，可变字体统一使用 `Font-vf-<hash>.woff2`。文件名不包含 Unicode Range ID；相同内容可以复用同一文件。
+- WOFF2 文件名使用最终文件字节 SHA-256 前 12 位，并追加 Unicode Range ID。静态字体使用 `Font-400-<hash>.<range-id>.woff2`，可变字体统一使用 `Font-vf-<hash>.<range-id>.woff2`。数字 Range ID 会去除配置中的方括号，命名 Range ID 保留原名称。不同 Range ID 使用不同文件名，即使生成内容相同也不会跨 Range 共用文件。
 - CSS 仅引用实际生成的 WOFF2 文件，并按实际文件内容生成。
 - 字体级并行处理；单款字体所有变体构建及验证成功后才原子替换其目录。
 - 任一字体构建失败不会推进版本记录；失败字体旧目录保持不变，未更新字体目录保持完整。
@@ -304,27 +304,27 @@ fonts/
 ├── LxgwWenkaiGB/
 │   ├── LxgwWenkaiGB-Regular.css
 │   ├── LxgwWenkaiGB-Regular.min.css
-│   └── LxgwWenkaiGB-400-<12位SHA-256>.woff2
+│   └── LxgwWenkaiGB-400-<12位SHA-256>.<range-id>.woff2
 ├── LxgwWenKai/
 │   ├── LxgwWenKai-Regular.css
 │   ├── LxgwWenKai-Regular.min.css
-│   └── LxgwWenKai-400-<12位SHA-256>.woff2
+│   └── LxgwWenKai-400-<12位SHA-256>.<range-id>.woff2
 ├── SourceHanSerif/
 │   ├── SourceHanSerif-Variable.css
 │   ├── SourceHanSerif-Variable.min.css
-│   └── SourceHanSerif-vf-<12位SHA-256>.woff2
+│   └── SourceHanSerif-vf-<12位SHA-256>.<range-id>.woff2
 ├── ZhuqueFangsong/
 │   ├── ZhuqueFangsong-Regular.css
 │   ├── ZhuqueFangsong-Regular.min.css
-│   └── ZhuqueFangsong-400-<12位SHA-256>.woff2
+│   └── ZhuqueFangsong-400-<12位SHA-256>.<range-id>.woff2
 ├── Chillkai/
 │   ├── Chillkai-Regular.css
 │   ├── Chillkai-Regular.min.css
-│   └── Chillkai-400-<12位SHA-256>.woff2
+│   └── Chillkai-400-<12位SHA-256>.<range-id>.woff2
 ├── WenYuanSerif/
 │   ├── WenYuanSerif-Variable.css
 │   ├── WenYuanSerif-Variable.min.css
-│   └── WenYuanSerif-vf-<12位SHA-256>.woff2
+│   └── WenYuanSerif-vf-<12位SHA-256>.<range-id>.woff2
 ├── package.json
 └── versions.json
 ```

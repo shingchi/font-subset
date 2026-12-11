@@ -33,6 +33,23 @@ def parse_unicode_range(value: str) -> list[tuple[int, int]]:
     return intervals
 
 
+def _normalize_range_id(range_id: str) -> str:
+    """Validate and normalize a Unicode range ID for use in filenames."""
+    if not isinstance(range_id, str):
+        raise ValueError("Unicode range ID must be a string")
+
+    # Numeric IDs in unicode_ranges.json use brackets, e.g. "[4]".
+    match = re.fullmatch(r"\[([A-Za-z0-9_-]+)\]", range_id)
+    if match:
+        return match.group(1)
+
+    # Named IDs are unbracketed, e.g. "cyrillic" or "latin-ext".
+    if re.fullmatch(r"[A-Za-z0-9_-]+", range_id):
+        return range_id
+
+    raise ValueError(f"Invalid Unicode range ID: {range_id!r}")
+
+
 def _subset_options() -> subset.Options:
     options = subset.Options()
     options.flavor = "woff2"
@@ -55,10 +72,18 @@ def _subset_options() -> subset.Options:
     return options
 
 
-def build_subset(source_path: str | Path, codepoints: list[int], output_dir: str | Path,
-                 font_name: str, weight: int,
-                 variation_sequences: dict[int, list[tuple[int, str | None]]] | None = None) -> dict[str, Any]:
+def build_subset(
+    source_path: str | Path,
+    codepoints: list[int],
+    output_dir: str | Path,
+    font_name: str,
+    weight: int,
+    variation_sequences: dict[int, list[tuple[int, str | None]]] | None = None,
+    *,
+    range_id: str,
+) -> dict[str, Any]:
     source_path, output_dir = Path(source_path), Path(output_dir)
+    filename_range_id = _normalize_range_id(range_id)
     if not codepoints:
         raise ValueError("Cannot build an empty Unicode subset")
     source = TTFont(source_path, recalcBBoxes=False, recalcTimestamp=False)
@@ -161,7 +186,7 @@ def build_subset(source_path: str | Path, codepoints: list[int], output_dir: str
         raise RuntimeError("fontTools generated an empty WOFF2 file")
     digest = hashlib.sha256(payload).hexdigest()
     weight_label = "vf" if source_axes else str(weight)
-    filename = f"{font_name}-{weight_label}-{digest[:12]}.woff2"
+    filename = f"{font_name}-{weight_label}-{digest[:12]}.{filename_range_id}.woff2"
     final_path = output_dir / filename
     if final_path.exists():
         if hashlib.sha256(final_path.read_bytes()).hexdigest() != digest:
